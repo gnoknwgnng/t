@@ -593,8 +593,15 @@ Rules:
 - End with one concrete takeaway. No hashtags, no emojis.
 - Return only the post text.`;
         const raw = String(await generator.generateContentWithAI(prompt) || '').trim();
-        // One blank line between paragraphs, as LinkedIn posts read best.
-        const text = raw.split(/\n+/).map((line) => line.trim()).filter(Boolean).join('\n\n');
+        // One blank line between short paragraphs, as LinkedIn posts read best.
+        // When the model returns one solid block, split it into sentences.
+        let paragraphs = raw.split(/\n+/).map((line) => line.trim()).filter(Boolean);
+        if (paragraphs.length < 3) {
+            paragraphs = paragraphs.flatMap((block) => block.split(/(?<=[.!?])\s+(?=[A-Z0-9"'[])/))
+                .map((sentence) => sentence.trim())
+                .filter(Boolean);
+        }
+        const text = paragraphs.join('\n\n');
         res.json({ success: true, text });
     } catch (error) {
         res.status(500).json({ success: false, error: 'Could not write a suggestion right now. Try again in a minute.' });
