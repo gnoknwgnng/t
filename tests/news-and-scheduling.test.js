@@ -337,6 +337,70 @@ const HOUR = 3600000;
             assert.strictEqual(item.status, 'failed');
             assert.ok(/Expired/.test(item.error), item.error);
         });
+
+        const PNG_1PX = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+
+        await runTest('composer image: saved with the post, kept out of lists, served back, bad files refused', async () => {
+            const soon = new Date(Date.now() + 3 * HOUR).toISOString();
+            const notPng = await call('POST', '/publishing/queue', { cookie: alice, body: { content: 'With image', scheduledFor: soon, image: { data: Buffer.from('hello').toString('base64'), mimeType: 'image/png' } } });
+            assert.strictEqual(notPng.status, 400, 'text pretending to be a PNG was accepted');
+            const gif = await call('POST', '/publishing/queue', { cookie: alice, body: { content: 'With image', scheduledFor: soon, image: { data: PNG_1PX, mimeType: 'image/gif' } } });
+            assert.strictEqual(gif.status, 400);
+
+            const created = await call('POST', '/publishing/queue', { cookie: alice, body: { content: 'With image', scheduledFor: soon, image: { data: PNG_1PX, mimeType: 'image/png', alt: 'A dot' } } });
+            assert.strictEqual(created.status, 201, JSON.stringify(created.json));
+            assert.strictEqual(created.json.item.metadata.image.data, undefined, 'image bytes were sent back');
+
+            const overview = await call('GET', '/publishing/overview', { cookie: alice });
+            const item = overview.json.queue.find((entry) => entry.id === created.json.item.id);
+            assert.strictEqual(item.metadata.image.hasImage, true);
+            assert.strictEqual(item.metadata.image.alt, 'A dot');
+            assert.strictEqual(item.metadata.image.data, undefined, 'image bytes were in the overview');
+
+            const response = await fetch(base + '/publishing/queue/' + item.id + '/image', { headers: { Cookie: alice } });
+            assert.strictEqual(response.status, 200);
+            assert.strictEqual(response.headers.get('content-type'), 'image/png');
+            const bytes = Buffer.from(await response.arrayBuffer());
+            assert.ok(bytes.equals(Buffer.from(PNG_1PX, 'base64')));
+
+            const stranger = await fetch(base + '/publishing/queue/' + item.id + '/image', { headers: { Cookie: cookieFor('mallory') } });
+            assert.strictEqual(stranger.status, 404, 'another user could load the image');
+        });
+
+        await runTest('LinkedIn: a post with an image uploads it first and attaches it; text posts are unchanged', async () => {
+            const axios = require('axios');
+            const { publishToPlatform } = require('../services/platformPublishers');
+            const realPost = axios.post;
+            const realPut = axios.put;
+            const calls = [];
+            axios.post = async (url, body) => {
+                calls.push(['post', url, body]);
+                if (url.includes('registerUpload')) {
+                    return { data: { value: { asset: 'urn:li:digitalmediaAsset:1', uploadMechanism: { 'com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest': { uploadUrl: 'https://upload.example/1' } } } } };
+                }
+                return { headers: { 'x-restli-id': 'urn:li:share:9' }, data: {} };
+            };
+            axios.put = async (url, body, options) => { calls.push(['put', url, body.length, options.headers['Content-Type']]); return { data: {} }; };
+            try {
+                const account = { accessToken: 'token', authorUrn: 'urn:li:person:alice' };
+                const withImage = await publishToPlatform('linkedin', account, { content: 'Hi', metadata: { image: { data: PNG_1PX, mimeType: 'image/png', alt: 'A dot' } } });
+                assert.strictEqual(withImage.providerId, 'urn:li:share:9');
+                assert.strictEqual(calls[0][1].includes('registerUpload'), true);
+                assert.deepStrictEqual(calls[1], ['put', 'https://upload.example/1', Buffer.from(PNG_1PX, 'base64').length, 'image/png']);
+                const share = calls[2][2].specificContent['com.linkedin.ugc.ShareContent'];
+                assert.strictEqual(share.shareMediaCategory, 'IMAGE');
+                assert.strictEqual(share.media[0].media, 'urn:li:digitalmediaAsset:1');
+                assert.strictEqual(share.media[0].description.text, 'A dot');
+
+                calls.length = 0;
+                await publishToPlatform('linkedin', account, { content: 'Just text' });
+                assert.strictEqual(calls.length, 1);
+                assert.strictEqual(calls[0][2].specificContent['com.linkedin.ugc.ShareContent'].shareMediaCategory, 'NONE');
+            } finally {
+                axios.post = realPost;
+                axios.put = realPut;
+            }
+        });
     } finally {
         server.close();
         fs.rmSync(dataDir, { recursive: true, force: true });

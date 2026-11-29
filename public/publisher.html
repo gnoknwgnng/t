@@ -1498,6 +1498,17 @@
         body.page-publisher #calStats { display: none; }
         body.page-publisher .cal-nav.is-hidden { visibility: hidden; }
         body.page-publisher .composer-row { display: flex; gap: 0.5rem; }
+        body.page-publisher .composer-image { display: grid; gap: 0.5rem; }
+        body.page-publisher .composer-image-head { display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
+        body.page-publisher .composer-image-pick {
+            display: inline-block; cursor: pointer; padding: 0.45rem 0.8rem; border-radius: 8px;
+            border: 1px solid #333946; font-weight: 600; font-size: 0.88rem;
+        }
+        body.page-publisher #composerImagePreview { display: flex; gap: 0.8rem; align-items: flex-start; }
+        body.page-publisher #composerImagePreview[hidden] { display: none; }
+        body.page-publisher #composerImageThumb { width: 120px; max-height: 120px; object-fit: cover; border-radius: 8px; border: 1px solid #333946; }
+        body.page-publisher .composer-image-side { display: grid; gap: 0.4rem; flex: 1; min-width: 0; }
+        body.page-publisher .queue-image { display: block; max-width: 100%; max-height: 260px; border-radius: 10px; margin: 0.6rem 0; object-fit: contain; }
         body.page-publisher .composer-row input { flex: 1; min-width: 0; }
         @media (max-width: 560px) { body.page-publisher .composer-row { flex-direction: column; } }
         body.page-publisher .bf-new {
@@ -1785,6 +1796,23 @@
                     <textarea id="composerContent" rows="10" maxlength="3000" oninput="updateComposerCount()" placeholder="Write the post, or get a suggestion above."></textarea>
                     <div class="form-hint" id="composerCount">0 / 3000</div>
                 </label>
+                <div class="composer-image">
+                    <div class="composer-image-head">
+                        <span>Image (optional)</span>
+                        <label class="secondary composer-image-pick">
+                            <input type="file" id="composerImageInput" accept="image/jpeg,image/png" hidden onchange="pickComposerImage(this)">
+                            Add image
+                        </label>
+                    </div>
+                    <div id="composerImagePreview" hidden>
+                        <img id="composerImageThumb" alt="">
+                        <div class="composer-image-side">
+                            <input type="text" id="composerImageAlt" maxlength="200" placeholder="Describe the image (alt text)" aria-label="Image description">
+                            <div class="form-hint" id="composerImageInfo"></div>
+                            <button type="button" class="secondary small" onclick="clearComposerImage()">Remove image</button>
+                        </div>
+                    </div>
+                </div>
                 <label>Publish at
                     <input type="datetime-local" id="composerWhen" required>
                 </label>
@@ -2633,6 +2661,9 @@
                     <div class="queue-copy${hasContent ? '' : ' placeholder'}">
                         ${escapedPreview}
                     </div>
+                    ${item.metadata?.image?.hasImage
+                        ? `<img class="queue-image" src="/publishing/queue/${encodeURIComponent(item.id)}/image" alt="${escapeHtml(item.metadata.image.alt || 'Image attached to this post')}" loading="lazy">`
+                        : ''}
                     ${metaLine}
                     ${metrics}
                     ${metricsForm}
@@ -2978,6 +3009,7 @@
             when.setMinutes(0, 0, 0);
             document.getElementById('composerWhen').value = toLocalInputValue(when);
             document.getElementById('composerMessage').textContent = '';
+            clearComposerImage();
             updateComposerCount();
             document.getElementById('composerModal').style.display = 'flex';
             document.getElementById('composerTopic').focus();
@@ -2985,6 +3017,68 @@
 
         function closeComposer() {
             document.getElementById('composerModal').style.display = 'none';
+        }
+
+        // The picked image, shrunk in the browser to at most 1600px on its
+        // longest side and saved as JPEG, so uploads stay small.
+        let composerImage = null;
+        const COMPOSER_IMAGE_MAX_SIDE = 1600;
+
+        function clearComposerImage() {
+            composerImage = null;
+            document.getElementById('composerImageInput').value = '';
+            document.getElementById('composerImagePreview').hidden = true;
+            document.getElementById('composerImageThumb').removeAttribute('src');
+            document.getElementById('composerImageAlt').value = '';
+        }
+
+        function pickComposerImage(input) {
+            const file = input.files && input.files[0];
+            const message = document.getElementById('composerMessage');
+            if (!file) return;
+            if (!/^image\/(jpeg|png)$/.test(file.type)) {
+                message.textContent = 'Choose a JPEG or PNG image.';
+                input.value = '';
+                return;
+            }
+            if (file.size > 20 * 1024 * 1024) {
+                message.textContent = 'That image is too large (over 20 MB).';
+                input.value = '';
+                return;
+            }
+            const url = URL.createObjectURL(file);
+            const img = new Image();
+            img.onload = () => {
+                const scale = Math.min(1, COMPOSER_IMAGE_MAX_SIDE / Math.max(img.width, img.height));
+                const canvas = document.createElement('canvas');
+                canvas.width = Math.round(img.width * scale);
+                canvas.height = Math.round(img.height * scale);
+                const ctx = canvas.getContext('2d');
+                ctx.fillStyle = '#ffffff'; // PNG transparency becomes white in JPEG
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                URL.revokeObjectURL(url);
+                const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+                const data = dataUrl.split(',')[1];
+                const bytes = Math.round(data.length * 3 / 4);
+                if (bytes > 3 * 1024 * 1024) {
+                    message.textContent = 'The image is still over 3 MB after shrinking. Try a smaller one.';
+                    clearComposerImage();
+                    return;
+                }
+                composerImage = { data, mimeType: 'image/jpeg' };
+                document.getElementById('composerImageThumb').src = dataUrl;
+                document.getElementById('composerImageInfo').textContent =
+                    `${canvas.width} × ${canvas.height}px · ${(bytes / 1024).toFixed(0)} KB`;
+                document.getElementById('composerImagePreview').hidden = false;
+                message.textContent = '';
+            };
+            img.onerror = () => {
+                URL.revokeObjectURL(url);
+                message.textContent = 'That image could not be read.';
+                clearComposerImage();
+            };
+            img.src = url;
         }
 
         function updateComposerCount() {
@@ -3041,7 +3135,13 @@
                     const response = await fetch('/publishing/queue', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ content, scheduledFor: when.toISOString() })
+                        body: JSON.stringify({
+                            content,
+                            scheduledFor: when.toISOString(),
+                            image: composerImage
+                                ? { ...composerImage, alt: document.getElementById('composerImageAlt').value.trim() }
+                                : null
+                        })
                     });
                     const data = await response.json().catch(() => ({}));
                     if (!response.ok || !data.success) {

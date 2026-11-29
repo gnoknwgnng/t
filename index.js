@@ -89,6 +89,45 @@ function requireAuth(req, res, next) {
     next();
 }
 
+// Image bytes stay on the server: lists and responses carry only a marker,
+// and the picture itself is fetched from /publishing/queue/:id/image.
+function withoutImageData(item) {
+    const image = item?.metadata?.image;
+    if (!image || !image.data) {
+        return item;
+    }
+    const { data, ...rest } = image;
+    return { ...item, metadata: { ...item.metadata, image: { ...rest, hasImage: true } } };
+}
+
+const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
+
+// Checks an image sent by the composer: JPEG or PNG, at most 3 MB, and the
+// bytes really are that kind of file. Returns { image } or { error }.
+function parseComposerImage(input) {
+    if (!input) {
+        return { image: null };
+    }
+    const mimeType = String(input.mimeType || '').toLowerCase();
+    if (!['image/jpeg', 'image/png'].includes(mimeType)) {
+        return { error: 'Images must be JPEG or PNG.' };
+    }
+    const data = String(input.data || '').replace(/^data:[^,]*,/, '').replace(/\s+/g, '');
+    if (!data || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) {
+        return { error: 'The image could not be read.' };
+    }
+    const bytes = Buffer.from(data, 'base64');
+    if (!bytes.length || bytes.length > MAX_IMAGE_BYTES) {
+        return { error: 'Images must be 3 MB or smaller.' };
+    }
+    const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+    const isPng = bytes.subarray(0, 4).toString('hex') === '89504e47';
+    if ((mimeType === 'image/jpeg' && !isJpeg) || (mimeType === 'image/png' && !isPng)) {
+        return { error: 'The file is not a valid JPEG or PNG image.' };
+    }
+    return { image: { data, mimeType, alt: String(input.alt || '').trim().slice(0, 200), bytes: bytes.length } };
+}
+
 function filterLinkedInState(state) {
     const linkedInAccounts = (state.accounts || []).filter((item) => item.platform === 'linkedin');
     const linkedInAccountIds = new Set(linkedInAccounts.map((item) => item.id));
@@ -100,7 +139,7 @@ function filterLinkedInState(state) {
         item.platform === 'linkedin' &&
         linkedInAccountIds.has(item.accountId) &&
         linkedInScheduleIds.has(item.scheduleId)
-    );
+    ).map(withoutImageData);
 
     return {
         accounts: linkedInAccounts,
@@ -113,7 +152,8 @@ const path = require('path');
 
 // Middleware
 app.use(cors());
-app.use(express.json());
+// Room for one compressed image from the composer (images are capped at 3 MB).
+app.use(express.json({ limit: '4.5mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 // Initialize generator
@@ -488,7 +528,7 @@ app.post('/publishing/queue/:id/publish', async (req, res) => {
         }
 
         const item = await publishQueueItem(req.params.id, req.userContext);
-        res.json({ success: item.status === 'published', item });
+        res.json({ success: item.status === 'published', item: withoutImageData(item) });
     } catch (error) {
         res.status(500).json({ success: false, error: 'Failed to publish queue item', details: error.message });
     }
@@ -543,6 +583,10 @@ app.post('/publishing/queue', async (req, res) => {
         if (when.getTime() < Date.now() - 60 * 1000) {
             return res.status(400).json({ success: false, error: 'That time has already passed.' });
         }
+        const { image, error: imageError } = parseComposerImage(req.body?.image);
+        if (imageError) {
+            return res.status(400).json({ success: false, error: imageError });
+        }
 
         const state = await readState(req.userContext);
         const account = (state.accounts || []).find((entry) => entry.platform === 'linkedin');
@@ -561,9 +605,9 @@ app.post('/publishing/queue', async (req, res) => {
             scheduledFor: when.toISOString(),
             createdAt: new Date().toISOString(),
             content,
-            metadata: { source: 'manual', contentStatus: 'generated', linkMode: 'none' }
+            metadata: { source: 'manual', contentStatus: 'generated', linkMode: 'none', ...(image ? { image } : {}) }
         }, req.userContext);
-        res.status(201).json({ success: true, item });
+        res.status(201).json({ success: true, item: withoutImageData(item) });
     } catch (error) {
         res.status(500).json({ success: false, error: 'Failed to schedule the post' });
     }
@@ -605,6 +649,23 @@ Rules:
         res.json({ success: true, text });
     } catch (error) {
         res.status(500).json({ success: false, error: 'Could not write a suggestion right now. Try again in a minute.' });
+    }
+});
+
+// The picture attached to one of the signed-in person's posts.
+app.get('/publishing/queue/:id/image', async (req, res) => {
+    try {
+        const state = await readState(req.userContext);
+        const item = state.queue.find((entry) => entry.id === req.params.id);
+        const image = item?.metadata?.image;
+        if (!image || !image.data) {
+            return res.status(404).json({ success: false, error: 'No image for this post.' });
+        }
+        res.set('Content-Type', image.mimeType || 'image/jpeg');
+        res.set('Cache-Control', 'private, max-age=3600');
+        res.send(Buffer.from(image.data, 'base64'));
+    } catch (error) {
+        res.status(500).json({ success: false, error: 'Could not load the image.' });
     }
 });
 
@@ -684,7 +745,7 @@ app.patch('/publishing/queue/:id', async (req, res) => {
         }
 
         await updateQueueItem(item.id, patch, req.userContext);
-        res.json({ success: true, item: { ...item, ...patch } });
+        res.json({ success: true, item: withoutImageData({ ...item, ...patch }) });
     } catch (error) {
         res.status(500).json({ success: false, error: 'Failed to update queue item', details: error.message });
     }
