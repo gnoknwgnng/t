@@ -1492,6 +1492,9 @@
         }
         body.page-publisher .bf-brand img { width: 26px; height: 26px; }
         body.page-publisher button.bf-new { border: none; font: inherit; width: 100%; cursor: pointer; }
+        /* The tabs now filter the queue; the month tiles counted a different
+           range and disagreed with them, so they are hidden. */
+        body.page-publisher #calStats { display: none; }
         body.page-publisher .composer-row { display: flex; gap: 0.5rem; }
         body.page-publisher .composer-row input { flex: 1; min-width: 0; }
         @media (max-width: 560px) { body.page-publisher .composer-row { flex-direction: column; } }
@@ -2494,8 +2497,10 @@
             `).join('');
         }
 
-        function renderSchedules(schedules) {
+        function renderSchedules(allSchedules) {
             const container = document.getElementById('schedulesList');
+            // The hidden "manual" schedule only holds posts from the composer.
+            const schedules = (allSchedules || []).filter((schedule) => schedule.mode !== 'manual');
             if (!schedules.length) {
                 container.innerHTML = '<div class="meta">No schedules yet. Use "New schedule" to create one.</div>';
                 return;

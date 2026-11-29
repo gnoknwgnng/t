@@ -4,7 +4,7 @@ const cors = require('cors');
 const axios = require('axios');
 const cookie = require('cookie');
 const LinkedInPostGenerator = require('./linkedinPostGenerator');
-const { readState, writeState, createId, upsertProfile, getProfile, createTelegramLinkCode, unlinkTelegramChat, updateQueueItem, saveQueueItem, deleteQueueItems, deleteSchedule, listProfilesWithTelegram } = require('./services/publishingStore');
+const { readState, writeState, createId, upsertProfile, getProfile, createTelegramLinkCode, unlinkTelegramChat, updateQueueItem, saveQueueItem, saveSchedule, deleteQueueItems, deleteSchedule, listProfilesWithTelegram } = require('./services/publishingStore');
 const { createScheduleAndQueue, publishQueueItem, publishDueQueueItems, startScheduler } = require('./services/schedulerService');
 const telegramService = require('./services/telegramService');
 const playbookService = require('./services/playbookService');
@@ -492,6 +492,36 @@ app.post('/publishing/queue/:id/publish', async (req, res) => {
     }
 });
 
+// Every queue item belongs to a schedule (the database requires it), so posts
+// written in the composer hang off one hidden "manual" schedule per account.
+// It never creates posts of its own; the schedules list hides it.
+async function ensureManualSchedule(state, account, context) {
+    const id = `schedule_manual_${account.id}`;
+    const existing = (state.schedules || []).find((entry) => entry.id === id);
+    if (existing) {
+        return existing;
+    }
+    const now = new Date();
+    const later = new Date(now.getTime() + 10 * 365 * 24 * 60 * 60 * 1000);
+    await saveSchedule({
+        id,
+        userId: context.userId,
+        platform: 'linkedin',
+        accountId: account.id,
+        companyName: '',
+        industry: '',
+        mode: 'manual',
+        categories: [],
+        postsPerWeek: 1,
+        preferredHour: 9,
+        startDate: now.toISOString(),
+        endDate: later.toISOString(),
+        active: true,
+        createdAt: now.toISOString()
+    }, context);
+    return { id };
+}
+
 // A post written by hand in the composer. It is scheduled like any other
 // queue item and published at its time, without a Telegram choice, because
 // the text is already final.
@@ -518,10 +548,11 @@ app.post('/publishing/queue', async (req, res) => {
             return res.status(400).json({ success: false, error: 'Connect a LinkedIn account first.' });
         }
 
+        const holder = await ensureManualSchedule(state, account, req.userContext);
         const item = await saveQueueItem({
             id: createId('queue'),
             userId: req.userContext.userId,
-            scheduleId: null,
+            scheduleId: holder.id,
             accountId: account.id,
             platform: 'linkedin',
             status: 'scheduled',

@@ -297,6 +297,46 @@ const HOUR = 3600000;
             assert.strictEqual(overview.json.schedules.length, 0);
             assert.strictEqual(overview.json.queue.length, 0);
         });
+
+        await runTest('composer: a hand-written post is scheduled, and bad input is refused', async () => {
+            const soon = new Date(Date.now() + 2 * HOUR).toISOString();
+            const empty = await call('POST', '/publishing/queue', { cookie: alice, body: { content: '  ', scheduledFor: soon } });
+            assert.strictEqual(empty.status, 400);
+            const past = await call('POST', '/publishing/queue', { cookie: alice, body: { content: 'Hello', scheduledFor: new Date(Date.now() - 2 * HOUR).toISOString() } });
+            assert.strictEqual(past.status, 400);
+            const noAccount = await call('POST', '/publishing/queue', { cookie: cookieFor('bob'), body: { content: 'Hello', scheduledFor: soon } });
+            assert.strictEqual(noAccount.status, 400);
+
+            const created = await call('POST', '/publishing/queue', { cookie: alice, body: { content: 'My composed post.', scheduledFor: soon } });
+            assert.strictEqual(created.status, 201, JSON.stringify(created.json));
+            const overview = await call('GET', '/publishing/overview', { cookie: alice });
+            const item = overview.json.queue.find((entry) => entry.id === created.json.item.id);
+            assert.strictEqual(item.status, 'scheduled');
+            assert.strictEqual(item.content, 'My composed post.');
+            assert.strictEqual(item.metadata.source, 'manual');
+            assert.strictEqual(item.accountId, 'account_alice');
+        });
+
+        await runTest('approvals: a Telegram choice left open for two days is closed, not published', async () => {
+            await store.saveQueueItem({
+                id: 'queue_stale_approval',
+                userId: 'alice',
+                scheduleId: 'schedule_manual_account_alice',
+                accountId: 'account_alice',
+                platform: 'linkedin',
+                status: 'pending_confirmation',
+                scheduledFor: new Date(Date.now() - 3 * 24 * HOUR).toISOString(),
+                createdAt: new Date().toISOString(),
+                content: '',
+                metadata: {}
+            }, aliceContext);
+            await scheduler.publishDueQueueItems({}, aliceContext);
+            const state = await store.readState(aliceContext);
+            const item = state.queue.find((entry) => entry.id === 'queue_stale_approval');
+            assert.ok(item, 'stale item missing; queue ids: ' + state.queue.map((entry) => entry.id + ':' + entry.status).join(', '));
+            assert.strictEqual(item.status, 'failed');
+            assert.ok(/Expired/.test(item.error), item.error);
+        });
     } finally {
         server.close();
         fs.rmSync(dataDir, { recursive: true, force: true });

@@ -598,6 +598,8 @@ async function publishQueueItem(queueItemId, context = {}) {
     return queueItem;
 }
 
+const APPROVAL_EXPIRY_MS = 48 * 60 * 60 * 1000;
+
 async function publishDueQueueItems(options = {}, context = {}) {
     const limit = Number(options.limit || 20);
     const now = options.now ? new Date(options.now) : new Date();
@@ -625,6 +627,19 @@ async function publishDueQueueItems(options = {}, context = {}) {
         if (item.platform === 'linkedin' && item.status === 'publishing' &&
             new Date(item.updatedAt || item.createdAt || 0).getTime() < staleBefore) {
             item.status = 'scheduled';
+            item.updatedAt = new Date().toISOString();
+            await saveQueueItem(item, effectiveContext);
+        }
+    }
+
+    // A post still waiting for a Telegram choice two days after its time is
+    // closed, so old approvals do not pile up. Nothing is published.
+    const expireBefore = now.getTime() - APPROVAL_EXPIRY_MS;
+    for (const item of state.queue) {
+        if (item.platform === 'linkedin' && item.status === 'pending_confirmation' &&
+            new Date(item.scheduledFor).getTime() < expireBefore) {
+            item.status = 'failed';
+            item.error = 'Expired: no draft was approved on Telegram within 48 hours.';
             item.updatedAt = new Date().toISOString();
             await saveQueueItem(item, effectiveContext);
         }
