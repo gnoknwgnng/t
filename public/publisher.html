@@ -1576,6 +1576,24 @@
         body.page-publisher .pb-metric span { display: block; color: #7d8594; font-size: 0.75rem; }
         body.page-publisher .pb-metric b { font-size: 0.95rem; }
 
+        body.page-publisher #pbDayPicker.is-hidden { display: none; }
+        body.page-publisher .pb-dayview { max-height: 640px; overflow-y: auto; border: 1px solid #262a33; border-radius: 12px; }
+        body.page-publisher .pb-hour { display: grid; grid-template-columns: 4.2rem minmax(0, 1fr); border-top: 1px solid #20242c; min-height: 52px; }
+        body.page-publisher .pb-hour:first-child { border-top: none; }
+        body.page-publisher .pb-hour.is-now { background: rgba(155, 224, 122, 0.05); box-shadow: inset 3px 0 0 #9be07a; }
+        body.page-publisher .pb-hour.is-past .pb-hour-label { color: #4f5664; }
+        body.page-publisher .pb-hour-label { color: #9aa3b2; font-size: 0.78rem; padding: 0.7rem 0.6rem; text-align: right; }
+        body.page-publisher .pb-hour-body { padding: 0.45rem 0.6rem; display: grid; gap: 0.45rem; align-content: start; min-width: 0; }
+        body.page-publisher .pb-hour-time { font-size: 0.8rem; font-weight: 700; color: #e8eaed; margin-bottom: 0.3rem; }
+        body.page-publisher .pb-hour-time small { color: #7d8594; font-weight: 400; }
+        body.page-publisher .pb-hour-new {
+            justify-self: start; background: none; border: 1px dashed transparent; border-radius: 8px; color: #4f5664;
+            font: inherit; font-size: 0.82rem; font-weight: 600; padding: 0.4rem 0.8rem; cursor: pointer; width: auto;
+        }
+        body.page-publisher .pb-hour:hover .pb-hour-new, body.page-publisher .pb-hour-new:focus-visible { color: #9aa3b2; border-color: #3a404d; }
+        body.page-publisher .pb-hour-new:hover { color: #fff; background: #1d2028; }
+        body.page-publisher .pb-slot .pb-muted { margin-right: auto; }
+        @media (hover: none) { body.page-publisher .pb-hour-new { color: #7d8594; border-color: #2c313c; } }
         body.page-publisher #queueList.is-week { display: block; }
         body.page-publisher .pb-week {
             display: grid; grid-template-columns: 3.2rem repeat(7, minmax(64px, 1fr));
@@ -1827,6 +1845,7 @@
                             <button type="button" data-range="week" aria-pressed="false" onclick="PB.setRange('week')">Week</button>
                             <button type="button" data-range="month" aria-pressed="true" onclick="PB.setRange('month')">Month</button>
                         </div>
+                        <input type="date" id="pbDayPicker" class="pb-select" aria-label="Show this day">
                         <select id="pbTagFilter" class="pb-select" aria-label="Filter by tag"><option value="">All tags</option></select>
                         <button type="button" class="pb-link" id="bfTz" onclick="PB.openSettings()"></button>
                         <div class="bf-view" role="group" aria-label="View">
@@ -3109,6 +3128,7 @@
             // Month arrows only make sense on the calendar.
             document.querySelector('.cal-nav')?.classList.toggle('is-hidden', viewMode === 'list');
             document.querySelector('.pb-range')?.classList.toggle('is-hidden', viewMode === 'list');
+            document.getElementById('pbDayPicker')?.classList.toggle('is-hidden', viewMode !== 'list');
             if (viewMode === 'list') {
                 calSummary.textContent = '';
                 renderMonthStats(currentQueue);
@@ -3178,9 +3198,14 @@
                     : '';
                 const dayNumber = `<span class="cal-day-num">${date.getDate()}</span>`;
 
+                // Clicking a day opens that whole day in List view.
+                const openDay = window.PB ? `PB.showDay('${key}')` : `openQueueDay('${key}')`;
                 if (items.length) {
                     const label = `${date.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}, ${items.length} post${items.length === 1 ? '' : 's'}`;
-                    cells.push(`<button type="button" class="${classes.join(' ')}" onclick="openQueueDay('${key}')" aria-label="${escapeHtml(label)}">${dayNumber}${chips}${more}</button>`);
+                    cells.push(`<button type="button" class="${classes.join(' ')}" onclick="${openDay}" aria-label="${escapeHtml(label)}">${dayNumber}${chips}${more}</button>`);
+                } else if (window.PB) {
+                    const label = `${date.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}, no posts`;
+                    cells.push(`<button type="button" class="${classes.join(' ')}" onclick="${openDay}" aria-label="${escapeHtml(label)}">${dayNumber}</button>`);
                 } else {
                     cells.push(`<div class="${classes.join(' ')}">${dayNumber}</div>`);
                 }

@@ -33,6 +33,7 @@
     let calendarRange = 'month';
     let weekStart = null;          // { y, m, d } in the channel's time zone
     let tagFilter = '';
+    let listDay = null;            // the day shown in List view, { y, m, d }
 
     // ------------------------------------------------------------------
     // Time zone helpers: everything on this page follows the channel's
@@ -327,43 +328,108 @@
         return groups;
     }
 
-    function renderQueueTab(container) {
-        const slots = showSlots ? upcomingSlots(14) : [];
-        const posts = upcomingPosts().filter(PB.matchesTag);
-        const entries = posts.map((item) => {
-            const at = new Date(item.scheduledFor).getTime();
-            return { type: 'post', at, item, custom: !slots.some((slot) => sameMinute(slot, at)) };
+    // ------------------------------------------------------------------
+    // List view, Queue tab: one whole day, hour by hour (12 AM to 11 PM).
+    // Posts sit in their hour; free posting times and free future hours
+    // offer "+ New". Arrows, Today and the date picker change the day.
+    // ------------------------------------------------------------------
+    function keyOf(day) {
+        return `${day.y}-${String(day.m).padStart(2, '0')}-${String(day.d).padStart(2, '0')}`;
+    }
+
+    function slotsForDay(day) {
+        if ((settings.daysOff || []).includes(weekdayOf(day))) return [];
+        return (settings.slots[weekdayOf(day)] || []).map((time) => {
+            const [hh, mm] = time.split(':').map(Number);
+            return zonedToUtc(day.y, day.m, day.d, hh, mm, settings.timeZone).getTime();
         });
-        if (!tagFilter) {
-            slots.forEach((slot) => {
-                if (!postAt(slot)) entries.push({ type: 'slot', at: slot });
+    }
+
+    PB.showDay = function (key) {
+        const [y, m, d] = String(key).split('-').map(Number);
+        if (!y || !m || !d) return;
+        listDay = { y, m, d };
+        if (viewMode !== 'list') setView('list');
+        if (activeTab !== 'queue') setTab('queue');
+        else renderQueueCalendar();
+    };
+
+    function moveDay(direction) {
+        listDay = direction === 0 ? todayInTz() : addDays(listDay || todayInTz(), direction);
+        renderQueueCalendar();
+    }
+
+    function renderDayView(container) {
+        if (!listDay) listDay = todayInTz();
+        const key = keyOf(listDay);
+        const label = document.getElementById('calMonthLabel');
+        if (label) {
+            label.textContent = new Date(Date.UTC(listDay.y, listDay.m - 1, listDay.d, 12))
+                .toLocaleDateString(undefined, { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+        }
+        const picker = document.getElementById('pbDayPicker');
+        if (picker) picker.value = key;
+
+        const now = Date.now();
+        const items = currentQueue
+            .filter((item) => !isDraft(item) && PB.matchesTag(item))
+            .filter((item) => dayKey(new Date(item.scheduledFor).getTime()) === key)
+            .sort((a, b) => new Date(a.scheduledFor) - new Date(b.scheduledFor));
+        const slots = showSlots ? slotsForDay(listDay) : [];
+
+        let html = '';
+        for (let hour = 0; hour < 24; hour += 1) {
+            const start = zonedToUtc(listDay.y, listDay.m, listDay.d, hour, 0, settings.timeZone).getTime();
+            const end = start + 60 * MINUTE;
+            const posts = items.filter((item) => {
+                const time = new Date(item.scheduledFor).getTime();
+                return time >= start && time < end;
             });
-        }
-        entries.sort((a, b) => a.at - b.at);
+            const freeSlots = slots.filter((time) => time >= start && time < end && time > now &&
+                !posts.some((item) => sameMinute(new Date(item.scheduledFor).getTime(), time)));
 
-        if (!entries.length) {
-            container.innerHTML = emptyState(
-                tagFilter ? `No queued posts tagged #${tagFilter}.` : 'Your queue is empty and no posting times are set.',
-                '<button type="button" class="bf-empty-btn" onclick="PB.openSettings()">Set posting times</button>'
-            );
-            return;
+            const entries = [
+                ...posts.map((item) => ({ at: new Date(item.scheduledFor).getTime(), item })),
+                ...freeSlots.map((time) => ({ at: time, slot: true }))
+            ].sort((a, b) => a.at - b.at);
+
+            let body = entries.map((entry) => entry.slot
+                ? `<button type="button" class="pb-slot" onclick="PB.newAt(${entry.at})">
+                        <span class="pb-avatar small" aria-hidden="true">in</span>
+                        <span>${escapeHtml(fmtTime(entry.at))}</span><span class="pb-muted">Posting time</span> + New
+                   </button>`
+                : `<div class="pb-hour-post">
+                        <div class="pb-hour-time">${escapeHtml(fmtTime(entry.at))}${slots.some((time) => sameMinute(time, entry.at)) ? '' : ' <small>Custom</small>'}</div>
+                        ${entry.item.status === 'published' ? sentCard(entry.item) : queueCard(entry.item)}
+                   </div>`).join('');
+
+            if (!body) {
+                body = end > now
+                    ? `<button type="button" class="pb-hour-new" onclick="PB.newAt(${Math.max(start, now + 5 * MINUTE)})">+ New</button>`
+                    : '<span class="pb-hour-empty"></span>';
+            }
+            const hourLabel = new Date(Date.UTC(2020, 0, 1, hour)).toLocaleTimeString(undefined, { timeZone: 'UTC', hour: 'numeric' });
+            const isNow = now >= start && now < end;
+            html += `<div class="pb-hour${isNow ? ' is-now' : ''}${end <= now ? ' is-past' : ''}" data-hour="${hour}">
+                <div class="pb-hour-label">${escapeHtml(hourLabel)}</div>
+                <div class="pb-hour-body">${body}</div>
+            </div>`;
         }
 
-        container.innerHTML = groupByDay(entries).map((group) => `
-            <div class="pb-day">
-                <h3 class="pb-day-head">${fmtDay(group.at)}</h3>
-                ${group.entries.map((entry) => entry.type === 'slot'
-                    ? `<div class="pb-row">
-                            <div class="pb-time">${escapeHtml(fmtTime(entry.at))}</div>
-                            <button type="button" class="pb-slot" onclick="PB.newAt(${entry.at})">
-                                <span class="pb-avatar small" aria-hidden="true">in</span> + New
-                            </button>
-                       </div>`
-                    : `<div class="pb-row">
-                            <div class="pb-time">${escapeHtml(fmtTime(entry.at))}${entry.custom ? '<small>Custom</small>' : ''}</div>
-                            ${queueCard(entry.item)}
-                       </div>`).join('')}
-            </div>`).join('');
+        const summary = document.getElementById('calSummary');
+        if (summary) {
+            summary.textContent = items.length
+                ? `${items.length} post${items.length === 1 ? '' : 's'} on this day.`
+                : 'No posts on this day. Pick an hour to add one.';
+        }
+        container.innerHTML = `<div class="pb-dayview">${html}</div>`;
+
+        // Bring the first post, the current hour, or 8 AM into view.
+        const target = container.querySelector('.pb-hour-post') ||
+            container.querySelector('.pb-hour.is-now') ||
+            container.querySelector('[data-hour="8"]');
+        const scroller = container.querySelector('.pb-dayview');
+        if (target && scroller) scroller.scrollTop = Math.max(0, target.closest('.pb-hour').offsetTop - scroller.offsetTop - 8);
     }
 
     function renderCardsByDay(container, items, cardFn, newestFirst) {
@@ -390,8 +456,17 @@
         const seeSent = sentCount
             ? `<button type="button" class="bf-empty-btn" onclick="setTab('sent')">See sent posts (${sentCount})</button>` : '';
 
+        // The day arrows and date picker belong to the day view only.
+        const dayNav = activeTab === 'queue';
+        document.querySelector('.cal-nav')?.classList.toggle('is-hidden', !dayNav);
+        document.getElementById('pbDayPicker')?.classList.toggle('is-hidden', !dayNav);
+        if (!dayNav) {
+            const summary = document.getElementById('calSummary');
+            if (summary) summary.textContent = '';
+        }
+
         if (activeTab === 'queue') {
-            renderQueueTab(container);
+            renderDayView(container);
         } else if (activeTab === 'drafts') {
             const drafts = currentQueue.filter(isDraft).filter(PB.matchesTag);
             if (!drafts.length) {
@@ -1007,17 +1082,26 @@
         const imageInput = document.getElementById('composerImageInput');
         if (imageInput) imageInput.addEventListener('change', () => setTimeout(PB.updatePreview, 800));
 
-        // In week view the arrows and Today move by week.
+        // In List view the arrows and Today move by day; in Week view by week.
         [['calPrev', -1], ['calNext', 1], ['calToday', 0]].forEach(([id, direction]) => {
             const button = document.getElementById(id);
             if (!button) return;
             button.addEventListener('click', (event) => {
-                if (calendarRange === 'week' && viewMode === 'calendar') {
+                if (viewMode === 'list' && activeTab === 'queue') {
+                    event.stopImmediatePropagation();
+                    moveDay(direction);
+                } else if (calendarRange === 'week' && viewMode === 'calendar') {
                     event.stopImmediatePropagation();
                     moveWeek(direction);
                 }
             }, true);
         });
+        const dayPicker = document.getElementById('pbDayPicker');
+        if (dayPicker) {
+            dayPicker.addEventListener('change', () => {
+                if (dayPicker.value) PB.showDay(dayPicker.value);
+            });
+        }
     });
 
     window.PB = PB;
