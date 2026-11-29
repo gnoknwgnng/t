@@ -145,7 +145,10 @@
                 ? `At risk · <a href="${S.composerUrl('')}">post this week</a> to keep it`
                 : `${streak} week${streak === 1 ? '' : 's'} in a row`;
 
-        const waiting = queue.filter((item) => item.status === 'pending_confirmation').length;
+        // Approvals left open 48 hours past their time are closed by the
+        // scheduler; they no longer count as waiting.
+        const waiting = queue.filter((item) => item.status === 'pending_confirmation' &&
+            new Date(item.scheduledFor).getTime() >= Date.now() - 2 * DAY).length;
         document.getElementById('approvalsCount').textContent = waiting;
     }
 

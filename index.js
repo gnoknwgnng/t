@@ -7,6 +7,7 @@ const LinkedInPostGenerator = require('./linkedinPostGenerator');
 const { readState, writeState, createId, upsertProfile, getProfile, createTelegramLinkCode, unlinkTelegramChat, updateQueueItem, saveQueueItem, saveSchedule, deleteQueueItems, deleteSchedule, listProfilesWithTelegram } = require('./services/publishingStore');
 const { createScheduleAndQueue, publishQueueItem, publishDueQueueItems, startScheduler } = require('./services/schedulerService');
 const newsService = require('./services/newsService');
+const storyScorer = require('./services/storyScorer');
 const telegramService = require('./services/telegramService');
 const playbookService = require('./services/playbookService');
 const contentSettings = require('./config/contentSettings');
@@ -581,14 +582,20 @@ app.post('/publishing/suggest', async (req, res) => {
         const prompt = `Write one LinkedIn post for an audience of Indian builders, founders and freshers in AI and startups.
 Topic from the author: ${topic}
 
+You know ONLY the topic line above. You have not read any article about it.
+
 Rules:
-- 600 to 1000 characters. Short one-line paragraphs.
-- Open with a specific, concrete hook. Use a number only if the author gave one.
-- Do not invent statistics, names, quotes or events. Where a fact is needed, write [add fact] instead.
-- End with one concrete takeaway. No hashtags in the body.
+- 600 to 1000 characters. Short paragraphs of one or two sentences.
+- Do not add any fact that is not in the topic line: no amounts, dates, names, quotes, features, outcomes or events.
+  Where the post needs a fact, write [add fact] in its place.
+- Spend most of the post on a clear opinion and what it means for builders, founders or freshers.
+- Open with a sharp claim about the topic. Use a number only if the topic line has one.
+- End with one concrete takeaway. No hashtags, no emojis.
 - Return only the post text.`;
-        const text = await generator.generateContentWithAI(prompt);
-        res.json({ success: true, text: String(text || '').trim() });
+        const raw = String(await generator.generateContentWithAI(prompt) || '').trim();
+        // One blank line between paragraphs, as LinkedIn posts read best.
+        const text = raw.split(/\n+/).map((line) => line.trim()).filter(Boolean).join('\n\n');
+        res.json({ success: true, text });
     } catch (error) {
         res.status(500).json({ success: false, error: 'Could not write a suggestion right now. Try again in a minute.' });
     }
@@ -598,10 +605,14 @@ Rules:
 // scoring and drafting happen in the Telegram flow.
 app.get('/publishing/feeds', async (req, res) => {
     try {
-        const articles = await newsService.getFreshArticles(newsService.NICHE_CATEGORY, { limit: 15 });
+        const articles = await newsService.getFreshArticles(newsService.NICHE_CATEGORY, { limit: 20 });
+        // The same news from two outlets is listed once.
+        // A looser match than the AI pipeline uses: outlets word the same
+        // headline very differently (about 0.3 overlap in practice).
+        const unique = storyScorer.dedupeStories(articles || [], 0.3).slice(0, 15);
         res.json({
             success: true,
-            stories: (articles || []).map((article) => ({
+            stories: unique.map((article) => ({
                 title: article.title || '',
                 link: article.link || '',
                 publishedAt: article.publishedAt || null,

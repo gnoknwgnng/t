@@ -1496,6 +1496,7 @@
         /* The tabs now filter the queue; the month tiles counted a different
            range and disagreed with them, so they are hidden. */
         body.page-publisher #calStats { display: none; }
+        body.page-publisher .cal-nav.is-hidden { visibility: hidden; }
         body.page-publisher .composer-row { display: flex; gap: 0.5rem; }
         body.page-publisher .composer-row input { flex: 1; min-width: 0; }
         @media (max-width: 560px) { body.page-publisher .composer-row { flex-direction: column; } }
@@ -2384,7 +2385,10 @@
                 return item.metadata.holiday;
             }
 
-            const rawType = item.metadata?.category || item.metadata?.postType || item.metadata?.type || 'scheduled';
+            if (item.metadata?.source === 'manual') {
+                return 'Your post';
+            }
+            const rawType = item.metadata?.category || item.metadata?.postType || item.metadata?.type || 'post';
             return String(rawType).replace(/_/g, ' ');
         }
 
@@ -2778,10 +2782,14 @@
 
         // Which posts each tab shows. PostCraft has no unscheduled drafts yet,
         // so Drafts is empty by design.
+        // Approvals left open 48 hours past their time are closed by the next
+        // scheduler run; they are not counted as waiting in the meantime.
+        const APPROVAL_WINDOW_MS = 48 * 60 * 60 * 1000;
         const TAB_MATCH = {
             queue: (item) => queueStatusClass(item.status) === 'st-scheduled',
             drafts: () => false,
-            approvals: (item) => queueStatusClass(item.status) === 'st-pending',
+            approvals: (item) => queueStatusClass(item.status) === 'st-pending' &&
+                new Date(item.scheduledFor).getTime() >= Date.now() - APPROVAL_WINDOW_MS,
             sent: (item) => queueStatusClass(item.status) === 'st-published'
         };
         let activeTab = 'queue';
@@ -2823,6 +2831,8 @@
             const container = document.getElementById('queueList');
             container.classList.add('is-list');
             const items = visibleQueue();
+            // Sent shows the newest first; the other tabs the soonest first.
+            if (activeTab === 'sent') items.reverse();
             if (!items.length) {
                 container.innerHTML = '<div class="bf-empty">Nothing in this tab yet.</div>';
                 return;
@@ -2846,8 +2856,9 @@
 
         function renderQueueCalendar() {
             const container = document.getElementById('queueList');
+            // Month arrows only make sense on the calendar.
+            document.querySelector('.cal-nav')?.classList.toggle('is-hidden', viewMode === 'list');
             if (viewMode === 'list') {
-                calMonthLabel.textContent = 'All posts';
                 calSummary.textContent = '';
                 renderMonthStats(currentQueue);
                 renderQueueList();
@@ -2858,8 +2869,10 @@
             const month = calendarMonth.getMonth();
             const todayKey = toDayKey(new Date());
 
+            // The calendar shows every post, like a scheduler's calendar view;
+            // the tabs filter the List view.
             const itemsByDay = {};
-            visibleQueue().forEach((item) => {
+            currentQueue.forEach((item) => {
                 const key = queueItemDayKey(item);
                 if (!key) return;
                 if (!itemsByDay[key]) itemsByDay[key] = [];
