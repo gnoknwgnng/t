@@ -196,6 +196,12 @@ body.app a { color: inherit; }
     border: 1px solid var(--app-line-2); border-radius: 8px; padding: 0.55rem 0.7rem; font: inherit;
 }
 
+.app-num {
+    width: 5.5rem; background: var(--app-card-2); color: var(--app-text);
+    border: 1px solid var(--app-line-2); border-radius: 6px; padding: 0.3rem 0.45rem; font: inherit; font-size: 0.85rem;
+}
+.app-table td.app-row-actions { white-space: nowrap; }
+
 /* ---- Toasts (from /ui.js) --------------------------------------------- */
 body.app .toast-region {
     position: fixed; right: 1rem; bottom: 1rem; z-index: 3000;

@@ -49,7 +49,7 @@
         <section class="app-card app-section">
             <div class="app-card-head">
                 <h2>Published posts</h2>
-                <a class="app-faint" href="/publisher.html">Add results in Publish ›</a>
+                <span class="app-faint">Open a post on LinkedIn, type its numbers here, then Save.</span>
             </div>
             <div class="app-table-wrap">
                 <table class="app-table">
@@ -61,6 +61,7 @@
     </main>
 </div>
 
+<script src="/ui.js"></script>
 <script src="/app-shell.js"></script>
 <script>
 (function () {
@@ -126,18 +127,28 @@
                 <span class="app-bar-label">${S.escapeHtml(bucket.label)}</span>
             </div>`).join('');
 
+        // Results are typed in here: open the post on LinkedIn, copy its
+        // numbers into the boxes, and save the row.
+        const box = (item, name) => {
+            const value = metric(item, name);
+            return `<input class="app-num" type="number" min="0" inputmode="numeric" data-field="${name}"
+                value="${value === null || Number.isNaN(value) ? '' : value}" aria-label="${name}">`;
+        };
         document.getElementById('postRows').innerHTML = items.length ? items.map((item) => {
             const meta = item.metadata || {};
             const url = S.linkedInPostUrl(item);
-            return `<tr>
+            return `<tr data-id="${S.escapeHtml(item.id)}">
                 <td>${S.escapeHtml(postedAt(item).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))}</td>
                 <td>${S.escapeHtml(S.firstLine(item.content, 90))}</td>
                 <td>${S.escapeHtml(STRUCTURE_LABELS[meta.structure] || (meta.source === 'manual' ? 'Written by you' : '–'))}</td>
                 <td>${meta.qualityScore ? S.escapeHtml(meta.qualityScore + '/10') : '–'}</td>
-                <td>${format(metric(item, 'impressions'))}</td>
-                <td>${format(metric(item, 'reactions'))}</td>
-                <td>${format(metric(item, 'comments'))}</td>
-                <td>${url ? `<a href="${S.escapeHtml(url)}" target="_blank" rel="noopener">View ↗</a>` : ''}</td>
+                <td>${box(item, 'impressions')}</td>
+                <td>${box(item, 'reactions')}</td>
+                <td>${box(item, 'comments')}</td>
+                <td class="app-row-actions">
+                    ${url ? `<a class="app-btn small" href="${S.escapeHtml(url)}" target="_blank" rel="noopener">View ↗</a>` : ''}
+                    <button type="button" class="app-btn small primary" data-save="${S.escapeHtml(item.id)}">Save</button>
+                </td>
             </tr>`;
         }).join('') : '<tr><td colspan="8" class="app-empty">No published posts in this period.</td></tr>';
     }
@@ -162,11 +173,44 @@
         const clean = lines.filter(Boolean);
         box.innerHTML = clean.length
             ? clean.map((line) => `<div class="app-row"><div class="app-row-main app-row-text" style="-webkit-line-clamp:4;">${S.escapeHtml(line)}</div></div>`).join('')
-            : `<div class="app-empty">Not enough measured posts yet. Add impressions and reactions to a few posts in Publish, and patterns will show here.</div>`;
+            : `<div class="app-empty">Not enough measured posts yet. Add impressions and reactions to a few posts in the table below, and patterns will show here.</div>`;
+    }
+
+    async function saveRow(button) {
+        const row = button.closest('tr');
+        const item = published.find((entry) => entry.id === button.dataset.save);
+        if (!row || !item) return;
+        const previous = (item.metadata && item.metadata.metrics) || {};
+        // The server replaces the whole set, so saves and reposts are kept.
+        const metrics = { saves: previous.saves ?? null, reposts: previous.reposts ?? null };
+        row.querySelectorAll('[data-field]').forEach((input) => {
+            metrics[input.dataset.field] = input.value === '' ? null : Number(input.value);
+        });
+        button.disabled = true;
+        button.textContent = 'Saving…';
+        try {
+            const data = await S.getJson('/publishing/queue/' + encodeURIComponent(item.id), {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ metrics })
+            });
+            item.metadata = (data.item && data.item.metadata) || { ...(item.metadata || {}), metrics };
+            PostCraftUI.toast('Results saved.', 'success');
+            render();
+            S.getJson('/publishing/performance').then(renderWorking).catch(() => {});
+        } catch (error) {
+            PostCraftUI.toast(error.message, 'error');
+            button.disabled = false;
+            button.textContent = 'Save';
+        }
     }
 
     async function main() {
         await S.start();
+        document.getElementById('postRows').addEventListener('click', (event) => {
+            const button = event.target.closest('[data-save]');
+            if (button) saveRow(button);
+        });
         document.querySelectorAll('[data-days]').forEach((button) => {
             button.addEventListener('click', () => {
                 periodDays = Number(button.dataset.days);
