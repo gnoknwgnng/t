@@ -1577,6 +1577,8 @@
         body.page-publisher .pb-metric b { font-size: 0.95rem; }
 
         body.page-publisher #pbDayPicker.is-hidden { display: none; }
+        body.page-publisher .list-item.is-ended { opacity: 0.6; }
+        body.page-publisher .list-item h3 .pill { margin-left: 0.4rem; vertical-align: middle; font-size: 0.7rem; }
         /* Fits the window, so scrolling to the current hour keeps it on screen. */
         body.page-publisher .pb-dayview {
             max-height: max(320px, min(640px, calc(100vh - 300px)));
@@ -1817,7 +1819,7 @@
                 </div>
             </div>
             <button type="button" class="hero-action with-ico" id="newScheduleBtn">
-                <span class="ico ico-calendar" aria-hidden="true"></span> New schedule
+                <span class="ico ico-calendar" aria-hidden="true"></span> New AI schedule
             </button>
         </section>
 
@@ -1941,7 +1943,8 @@
             </section>
 
             <section class="card">
-                <h2>Weekly Schedules</h2>
+                <h2>AI picks schedules</h2>
+                <p class="meta" style="margin-bottom:0.6rem;">Each slot finds fresh stories and sends you drafts on Telegram to approve.</p>
                 <div id="schedulesList" class="list"></div>
             </section>
 
@@ -2456,6 +2459,7 @@
 
             setSessionState(true, user.email || user.displayName || 'LinkedIn User');
             setAuthStatus('Your schedules and queue are loaded.');
+            showSidebarUser(user);
         }
 
         async function signOut() {
@@ -2587,7 +2591,7 @@
                         group('By structure', performance.byStructure, STRUCTURE_LABELS),
                         group('By opening', performance.byHookType, HOOK_LABELS)
                     ].join('')
-                    : '<div class="meta">No results yet. Open a published post on the calendar and enter its impressions and reactions to start comparing.</div>';
+                    : '<div class="meta">No results yet. Enter impressions and reactions for a few posts on <a href="/insights.html">Insights</a> to start comparing.</div>';
             } catch (error) {
                 summary.textContent = 'Could not load the playbook.';
                 list.innerHTML = '';
@@ -2745,10 +2749,17 @@
                 const hour = Number(schedule.preferredHour) || 0;
                 const topics = (Array.isArray(schedule.categories) ? schedule.categories : []).join(', ');
                 const postCount = currentQueue.filter((item) => item.scheduleId === schedule.id).length;
+                const upcoming = currentQueue.filter((item) => item.scheduleId === schedule.id &&
+                    ['scheduled', 'pending_confirmation'].includes(item.status) &&
+                    new Date(item.scheduledFor).getTime() > Date.now()).length;
+                const ended = schedule.endDate && new Date(schedule.endDate).getTime() < Date.now();
+                const status = ended
+                    ? '<span class="pill st-failed">Ended</span>'
+                    : upcoming ? `<span class="pill st-published">${upcoming} coming up</span>` : '<span class="pill">No posts left</span>';
                 return `
-                <article class="list-item">
+                <article class="list-item${ended ? ' is-ended' : ''}">
                     <div class="list-item-head">
-                        <h3>${escapeHtml(schedule.companyName || 'Weekly schedule')}</h3>
+                        <h3>AI picks schedule ${status}</h3>
                         <button type="button" class="queue-btn danger" onclick="deleteSchedule('${schedule.id}', this)">Delete</button>
                     </div>
                     <div class="meta">
@@ -3004,7 +3015,7 @@
             }).slice(0, 3);
 
             if (!upcoming.length) {
-                container.innerHTML = '<div class="meta">Nothing coming up. Create a weekly schedule to fill the calendar.</div>';
+                container.innerHTML = '<div class="meta">Nothing scheduled yet. Use + New post, or "+ New" on a posting time in the list.</div>';
                 return;
             }
 
@@ -3898,6 +3909,20 @@
             }
         });
 
+        // Draws the shared sidebar, with the signed-in name when known. On this
+        // page "+ New post" opens the composer in place.
+        function showSidebarUser(user) {
+            if (!window.AppShell) return;
+            AppShell.renderSidebar(user || null);
+            const newButton = document.querySelector('#appSidebar .bf-new');
+            if (newButton) {
+                newButton.addEventListener('click', (event) => {
+                    event.preventDefault();
+                    openComposer();
+                });
+            }
+        }
+
         // Other pages link here with ?compose=1&topic=... to open the composer.
         function openComposerFromUrl() {
             const params = new URLSearchParams(window.location.search);
@@ -3909,17 +3934,7 @@
         }
 
         async function boot() {
-            if (window.AppShell) {
-                AppShell.renderSidebar(null);
-                // On this page "+ New post" opens the composer in place.
-                const newButton = document.querySelector('#appSidebar .bf-new');
-                if (newButton) {
-                    newButton.addEventListener('click', (event) => {
-                        event.preventDefault();
-                        openComposer();
-                    });
-                }
-            }
+            showSidebarUser(null);
             setProtectedUiEnabled(false);
             setSessionState(false);
             handleOAuthResult();
