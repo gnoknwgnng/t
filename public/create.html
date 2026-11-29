@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Create - PostCraft AI</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="icon" type="image/png" href="/logo.png">
+    <meta name="theme-color" content="#0f1115">
+    <link rel="stylesheet" href="/app-shell.css">
+</head>
+<body class="app" data-page="create">
+<div class="app-shell">
+    <aside id="appSidebar" class="bf-side"></aside>
+
+    <main class="app-main">
+        <header class="app-head">
+            <div>
+                <h1>Create</h1>
+                <p>Collect ideas, pick from today's news, and turn either into a post.</p>
+            </div>
+            <div class="app-actions">
+                <button type="button" class="app-btn" id="newsIdeasBtn">Ideas from today's news</button>
+                <button type="button" class="app-btn primary" id="newIdeaBtn">+ New idea</button>
+            </div>
+        </header>
+
+        <div class="app-tabs" role="tablist">
+            <button type="button" class="app-tab" role="tab" data-tab="ideas" aria-selected="true">Ideas</button>
+            <button type="button" class="app-tab" role="tab" data-tab="feeds" aria-selected="false">Feeds</button>
+        </div>
+
+        <section id="ideasPanel">
+            <form class="app-card" id="ideaForm" hidden style="margin-bottom:1rem;">
+                <h2>New idea</h2>
+                <div class="app-grid" style="gap:0.6rem;">
+                    <input class="app-input" id="ideaTitle" maxlength="200" placeholder="The idea in one line" required>
+                    <textarea class="app-textarea" id="ideaNote" rows="3" maxlength="1000" placeholder="Notes, links, angle (optional)"></textarea>
+                    <div class="app-actions">
+                        <button type="submit" class="app-btn primary">Save idea</button>
+                        <button type="button" class="app-btn" id="ideaCancel">Cancel</button>
+                    </div>
+                </div>
+            </form>
+            <p class="app-faint" style="margin:0 0 0.8rem;">Ideas are saved in this browser.</p>
+            <div class="app-board" id="board"></div>
+        </section>
+
+        <section id="feedsPanel" hidden>
+            <div class="app-note" style="margin-bottom:1rem;">
+                Fresh stories from your niche feeds. "Draft" opens the composer with an AI suggestion option.
+                Your scheduled slots also use these stories: the AI scores them and sends the best drafts to Telegram.
+            </div>
+            <div class="app-list" id="feedList"><div class="app-empty">Loading…</div></div>
+        </section>
+    </main>
+</div>
+
+<script src="/ui.js"></script>
+<script src="/app-shell.js"></script>
+<script>
+(function () {
+    'use strict';
+    const S = window.AppShell;
+    const STORE_KEY = 'postcraft.ideas.v1';
+    const COLUMNS = [
+        { key: 'unassigned', label: 'Unassigned' },
+        { key: 'todo', label: 'To do' },
+        { key: 'doing', label: 'In progress' },
+        { key: 'done', label: 'Done' }
+    ];
+    let ideas = [];
+    let stories = [];
+
+    function load() {
+        try {
+            const raw = window.localStorage.getItem(STORE_KEY);
+            const parsed = raw ? JSON.parse(raw) : [];
+            return Array.isArray(parsed) ? parsed : [];
+        } catch (error) {
+            return [];
+        }
+    }
+
+    function save() {
+        try {
+            window.localStorage.setItem(STORE_KEY, JSON.stringify(ideas));
+        } catch (error) {
+            /* storage unavailable: ideas last for this visit only */
+        }
+    }
+
+    function addIdea(title, note, link) {
+        ideas.unshift({
+            id: 'idea_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+            title: String(title).slice(0, 200),
+            note: String(note || '').slice(0, 1000),
+            link: link || '',
+            column: 'unassigned',
+            createdAt: new Date().toISOString()
+        });
+        save();
+        renderBoard();
+    }
+
+    function renderBoard() {
+        document.getElementById('board').innerHTML = COLUMNS.map((column, index) => {
+            const items = ideas.filter((idea) => idea.column === column.key);
+            const cards = items.map((idea) => `
+                <div class="app-idea">
+                    <div class="app-idea-title">${S.escapeHtml(idea.title)}</div>
+                    ${idea.note ? `<div class="app-idea-note">${S.escapeHtml(idea.note)}</div>` : ''}
+                    ${idea.link ? `<div class="app-idea-note"><a href="${S.escapeHtml(idea.link)}" target="_blank" rel="noopener">Source ↗</a></div>` : ''}
+                    <div class="app-idea-actions">
+                        <a class="app-btn small primary" href="${S.escapeHtml(S.composerUrl(idea.title))}">Draft post</a>
+                        ${index > 0 ? `<button type="button" class="app-btn small" data-move="${idea.id}" data-dir="-1" aria-label="Move left">‹</button>` : ''}
+                        ${index < COLUMNS.length - 1 ? `<button type="button" class="app-btn small" data-move="${idea.id}" data-dir="1" aria-label="Move right">›</button>` : ''}
+                        <button type="button" class="app-btn small" data-delete="${idea.id}">Delete</button>
+                    </div>
+                </div>`).join('');
+            return `<div class="app-col">
+                <div class="app-col-head"><span>${column.label} <span class="app-chip">${items.length}</span></span></div>
+                ${cards || '<div class="app-faint" style="padding:0.4rem 0;">No ideas here.</div>'}
+            </div>`;
+        }).join('');
+    }
+
+    function renderFeeds() {
+        const box = document.getElementById('feedList');
+        if (!stories.length) {
+            box.innerHTML = '<div class="app-empty">No fresh stories found right now. Try again later.</div>';
+            return;
+        }
+        const saved = new Set(ideas.map((idea) => idea.link).filter(Boolean));
+        box.innerHTML = stories.map((story, index) => {
+            const when = story.publishedAt
+                ? new Date(story.publishedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+                : '';
+            let host = '';
+            try { host = new URL(story.link).hostname.replace(/^www\./, ''); } catch (error) { host = ''; }
+            return `<div class="app-row">
+                <div class="app-row-main">
+                    <div class="app-row-title">${S.escapeHtml(story.title)}</div>
+                    <div class="app-faint">${S.escapeHtml([host, when].filter(Boolean).join(' · '))}</div>
+                    ${story.summary ? `<div class="app-row-text">${S.escapeHtml(story.summary)}</div>` : ''}
+                </div>
+                <div class="app-row-actions">
+                    <a class="app-btn small primary" href="${S.escapeHtml(S.composerUrl(story.title))}">Draft</a>
+                    <button type="button" class="app-btn small" data-save-story="${index}" ${saved.has(story.link) ? 'disabled' : ''}>${saved.has(story.link) ? 'Saved' : 'Save idea'}</button>
+                    <a class="app-btn small" href="${S.escapeHtml(story.link)}" target="_blank" rel="noopener">Open ↗</a>
+                </div>
+            </div>`;
+        }).join('');
+    }
+
+    async function loadStories() {
+        if (stories.length) return stories;
+        const data = await S.getJson('/publishing/feeds');
+        stories = data.stories || [];
+        return stories;
+    }
+
+    function showTab(tab) {
+        document.querySelectorAll('.app-tab').forEach((button) => {
+            button.setAttribute('aria-selected', String(button.dataset.tab === tab));
+        });
+        document.getElementById('ideasPanel').hidden = tab !== 'ideas';
+        document.getElementById('feedsPanel').hidden = tab !== 'feeds';
+        if (tab === 'feeds') {
+            loadStories().then(renderFeeds).catch((error) => {
+                document.getElementById('feedList').innerHTML = `<div class="app-empty">${S.escapeHtml(error.message)}</div>`;
+            });
+        }
+    }
+
+    async function main() {
+        await S.start();
+        ideas = load();
+        renderBoard();
+
+        document.querySelectorAll('.app-tab').forEach((button) => {
+            button.addEventListener('click', () => showTab(button.dataset.tab));
+        });
+
+        const form = document.getElementById('ideaForm');
+        document.getElementById('newIdeaBtn').addEventListener('click', () => {
+            showTab('ideas');
+            form.hidden = false;
+            document.getElementById('ideaTitle').focus();
+        });
+        document.getElementById('ideaCancel').addEventListener('click', () => { form.hidden = true; });
+        form.addEventListener('submit', (event) => {
+            event.preventDefault();
+            const title = document.getElementById('ideaTitle').value.trim();
+            if (!title) return;
+            addIdea(title, document.getElementById('ideaNote').value.trim(), '');
+            form.reset();
+            form.hidden = true;
+        });
+
+        document.getElementById('board').addEventListener('click', (event) => {
+            const move = event.target.closest('[data-move]');
+            const remove = event.target.closest('[data-delete]');
+            if (move) {
+                const idea = ideas.find((entry) => entry.id === move.dataset.move);
+                const position = COLUMNS.findIndex((column) => column.key === idea.column);
+                const next = COLUMNS[position + Number(move.dataset.dir)];
+                if (idea && next) { idea.column = next.key; save(); renderBoard(); }
+            } else if (remove) {
+                ideas = ideas.filter((entry) => entry.id !== remove.dataset.delete);
+                save();
+                renderBoard();
+            }
+        });
+
+        document.getElementById('feedList').addEventListener('click', (event) => {
+            const button = event.target.closest('[data-save-story]');
+            if (!button) return;
+            const story = stories[Number(button.dataset.saveStory)];
+            if (story) {
+                addIdea(story.title, 'From today\'s news', story.link);
+                renderFeeds();
+            }
+        });
+
+        document.getElementById('newsIdeasBtn').addEventListener('click', async (event) => {
+            const button = event.currentTarget;
+            button.disabled = true;
+            const label = button.textContent;
+            button.textContent = 'Loading…';
+            try {
+                await loadStories();
+                const saved = new Set(ideas.map((idea) => idea.link).filter(Boolean));
+                const fresh = stories.filter((story) => !saved.has(story.link)).slice(0, 5);
+                fresh.reverse().forEach((story) => addIdea(story.title, 'From today\'s news', story.link));
+                showTab('ideas');
+                PostCraftUI.toast(fresh.length ? `Added ${fresh.length} ideas from today's news.` : 'No new stories to add right now.', fresh.length ? 'success' : 'info');
+            } catch (error) {
+                PostCraftUI.toast(error.message, 'error');
+            } finally {
+                button.disabled = false;
+                button.textContent = label;
+            }
+        });
+
+        if (window.location.hash === '#feeds') showTab('feeds');
+    }
+
+    main();
+})();
+</script>
+</body>
+</html>

@@ -6,6 +6,7 @@ const cookie = require('cookie');
 const LinkedInPostGenerator = require('./linkedinPostGenerator');
 const { readState, writeState, createId, upsertProfile, getProfile, createTelegramLinkCode, unlinkTelegramChat, updateQueueItem, saveQueueItem, saveSchedule, deleteQueueItems, deleteSchedule, listProfilesWithTelegram } = require('./services/publishingStore');
 const { createScheduleAndQueue, publishQueueItem, publishDueQueueItems, startScheduler } = require('./services/schedulerService');
+const newsService = require('./services/newsService');
 const telegramService = require('./services/telegramService');
 const playbookService = require('./services/playbookService');
 const contentSettings = require('./config/contentSettings');
@@ -590,6 +591,25 @@ Rules:
         res.json({ success: true, text: String(text || '').trim() });
     } catch (error) {
         res.status(500).json({ success: false, error: 'Could not write a suggestion right now. Try again in a minute.' });
+    }
+});
+
+// Fresh stories from the niche feeds for the Create page. No AI call here:
+// scoring and drafting happen in the Telegram flow.
+app.get('/publishing/feeds', async (req, res) => {
+    try {
+        const articles = await newsService.getFreshArticles(newsService.NICHE_CATEGORY, { limit: 15 });
+        res.json({
+            success: true,
+            stories: (articles || []).map((article) => ({
+                title: article.title || '',
+                link: article.link || '',
+                publishedAt: article.publishedAt || null,
+                summary: String(article.summary || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 280)
+            }))
+        });
+    } catch (error) {
+        res.status(500).json({ success: false, error: 'Could not load news right now.' });
     }
 });
 

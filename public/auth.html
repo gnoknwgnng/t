@@ -159,7 +159,7 @@
         const requestedNext = String(urlParams.get('next') || '').trim();
         // Only same-site paths: "//host" and "/\host" would leave the site.
         const isLocalPath = /^\/(?![\/\\])/.test(requestedNext);
-        const safeNextPath = isLocalPath ? requestedNext : '/index.html?skipIntro=1';
+        const safeNextPath = isLocalPath ? requestedNext : '/home.html';
         const linkedinStatus = urlParams.get('linkedin');
         const linkedinMessage = urlParams.get('message');
 

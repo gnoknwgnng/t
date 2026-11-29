@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Community - PostCraft AI</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="icon" type="image/png" href="/logo.png">
+    <meta name="theme-color" content="#0f1115">
+    <link rel="stylesheet" href="/app-shell.css">
+</head>
+<body class="app" data-page="community">
+<div class="app-shell">
+    <aside id="appSidebar" class="bf-side"></aside>
+
+    <main class="app-main">
+        <header class="app-head">
+            <div>
+                <h1>Community</h1>
+                <p>LinkedIn · conversations on your posts</p>
+            </div>
+            <div class="app-actions">
+                <a class="app-btn" href="https://www.linkedin.com/notifications/" target="_blank" rel="noopener">LinkedIn notifications ↗</a>
+            </div>
+        </header>
+
+        <div class="app-note">
+            LinkedIn only lets approved partner apps read and reply to comments on personal posts.
+            Until PostCraft has that approval, open a post below to read and answer its comments on LinkedIn.
+        </div>
+
+        <section class="app-card app-section">
+            <div class="app-card-head">
+                <h2>Your recent posts</h2>
+                <span class="app-faint" id="postCount"></span>
+            </div>
+            <div class="app-list" id="posts"><div class="app-empty">Loading…</div></div>
+        </section>
+    </main>
+</div>
+
+<script src="/app-shell.js"></script>
+<script>
+(function () {
+    'use strict';
+    const S = window.AppShell;
+
+    async function main() {
+        await S.start();
+        const box = document.getElementById('posts');
+        try {
+            const data = await S.getJson('/publishing/overview');
+            const posts = (data.queue || [])
+                .filter((item) => item.status === 'published')
+                .sort((a, b) => new Date(b.publishedAt || b.scheduledFor) - new Date(a.publishedAt || a.scheduledFor))
+                .slice(0, 20);
+            document.getElementById('postCount').textContent = posts.length ? `${posts.length} most recent` : '';
+            if (!posts.length) {
+                box.innerHTML = '<div class="app-empty">No published posts yet.</div>';
+                return;
+            }
+            box.innerHTML = posts.map((item) => {
+                const url = S.linkedInPostUrl(item);
+                const when = new Date(item.publishedAt || item.scheduledFor).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+                const comments = item.metadata && item.metadata.metrics ? item.metadata.metrics.comments : null;
+                return `<div class="app-row">
+                    <div class="app-row-main">
+                        <div class="app-row-title">${S.escapeHtml(when)}${comments !== null && comments !== undefined && comments !== '' ? ` <span class="app-chip">${S.escapeHtml(comments)} comments</span>` : ''}</div>
+                        <div class="app-row-text">${S.escapeHtml(S.firstLine(item.content, 200))}</div>
+                    </div>
+                    <div class="app-row-actions">
+                        ${url ? `<a class="app-btn small primary" href="${S.escapeHtml(url)}" target="_blank" rel="noopener">Open comments ↗</a>` : '<span class="app-faint">No LinkedIn link saved</span>'}
+                    </div>
+                </div>`;
+            }).join('');
+        } catch (error) {
+            box.innerHTML = `<div class="app-empty">${S.escapeHtml(error.message)}</div>`;
+        }
+    }
+
+    main();
+})();
+</script>
+</body>
+</html>

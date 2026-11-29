@@ -1456,6 +1456,7 @@
     <link rel="icon" type="image/png" href="/logo.png">
     <meta name="theme-color" content="#0a0f1e">
     <link rel="stylesheet" href="/theme.css">
+    <link rel="stylesheet" href="/app-shell.css">
     <style>
         /* Scheduler layout: dark sidebar, channel header, calendar as the main area.
            Scoped to the publishing page so other pages keep their look. */
@@ -1618,25 +1619,10 @@
     </style>
 
 </head>
-<body class="page-publisher">
+<body class="page-publisher" data-page="publish">
     <div class="bf-shell">
-    <!-- Left sidebar, in the style of a social scheduler: create, navigate, channels. -->
-    <aside class="bf-side" aria-label="Main">
-        <a class="bf-brand" href="/index.html?skipIntro=1">
-            <img src="/logo.png" alt="">
-            <span>PostCraft AI</span>
-        </a>
-        <button type="button" class="bf-new" onclick="openComposer()">+ Create post</button>
-        <nav class="bf-nav">
-            <a href="/index.html?skipIntro=1">Home</a>
-            <a href="/generator.html?platform=linkedin">Create</a>
-            <a href="/publisher.html" aria-current="page">Publish</a>
-            <a href="#insights">Insights</a>
-            <a href="#connections">Connections</a>
-        </nav>
-        <div class="bf-side-label">Channels</div>
-        <div class="bf-channel-item"><span class="bf-dot" aria-hidden="true"></span> LinkedIn</div>
-    </aside>
+    <!-- Shared sidebar, drawn by /app-shell.js. -->
+    <aside class="bf-side" id="appSidebar"></aside>
 
     <main class="bf-main">
     <div class="container">
@@ -1946,6 +1932,7 @@
          requireAuth in index.js and services/oauthService.js). Nothing here
          is trusted just because the client sent it. -->
     <script src="/ui.js"></script>
+    <script src="/app-shell.js"></script>
     <script>
         // In-page notifications instead of blocking alert() pop-ups.
         const notifyError = (message) => PostCraftUI.toast(message, 'error');
@@ -2783,7 +2770,7 @@
                             <span class="upnext-type">${escapeHtml(formatQueueType(item))}</span>
                             <span class="upnext-time">${escapeHtml(weekday)} · ${escapeHtml(formatQueueTime(date))}</span>
                         </span>
-                        <span class="pill ${queueStatusClass(item.status)}">${escapeHtml(String(item.status || '').replace(/_/g, ' '))}</span>
+                        <span class="pill ${queueStatusClass(item.status)}">${escapeHtml(item.status === 'pending_confirmation' ? 'Your pick' : String(item.status || '').replace(/_/g, ' '))}</span>
                     </button>
                 `;
             }).join('');
@@ -3535,7 +3522,28 @@
             }
         });
 
+        // Other pages link here with ?compose=1&topic=... to open the composer.
+        function openComposerFromUrl() {
+            const params = new URLSearchParams(window.location.search);
+            if (params.get('compose') !== '1') return;
+            openComposer();
+            const topic = params.get('topic');
+            if (topic) document.getElementById('composerTopic').value = topic.slice(0, 300);
+            history.replaceState(null, '', window.location.pathname + window.location.hash);
+        }
+
         async function boot() {
+            if (window.AppShell) {
+                AppShell.renderSidebar(null);
+                // On this page "+ New post" opens the composer in place.
+                const newButton = document.querySelector('#appSidebar .bf-new');
+                if (newButton) {
+                    newButton.addEventListener('click', (event) => {
+                        event.preventDefault();
+                        openComposer();
+                    });
+                }
+            }
             setProtectedUiEnabled(false);
             setSessionState(false);
             handleOAuthResult();
@@ -3548,6 +3556,7 @@
                 loadProviderStatus();
                 loadTelegramStatus();
                 refreshOverview();
+                openComposerFromUrl();
             } else {
                 linkedinOAuthStatus.textContent = 'Sign in first to check LinkedIn OAuth status.';
                 telegramStatus.textContent = 'Sign in first to check Telegram status.';

@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Home - PostCraft AI</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="icon" type="image/png" href="/logo.png">
+    <meta name="theme-color" content="#0f1115">
+    <link rel="stylesheet" href="/app-shell.css">
+</head>
+<body class="app" data-page="home">
+<div class="app-shell">
+    <aside id="appSidebar" class="bf-side"></aside>
+
+    <main class="app-main">
+        <header class="app-head">
+            <div>
+                <h1 id="greeting">Hello</h1>
+                <p id="today"></p>
+            </div>
+            <div class="app-actions">
+                <a class="app-btn primary" id="newPostBtn" href="/publisher.html?compose=1">+ New post</a>
+            </div>
+        </header>
+
+        <!-- Streak, this week's posts, and drafts waiting on Telegram. -->
+        <div class="app-grid cols-3">
+            <div class="app-card app-stat">
+                <span class="app-stat-badge" id="streakBadge">0</span>
+                <div>
+                    <div class="app-stat-label">Week streak</div>
+                    <div class="app-faint" id="streakNote">Loading…</div>
+                </div>
+            </div>
+            <div class="app-card">
+                <div class="app-faint">Posts this week</div>
+                <div class="app-stat-num" id="weekPosts">–</div>
+                <div class="app-faint" id="weekCompare"></div>
+            </div>
+            <div class="app-card">
+                <div class="app-faint">Waiting for your pick on Telegram</div>
+                <div class="app-stat-num" id="approvalsCount">–</div>
+                <div class="app-faint"><a href="/publisher.html" id="approvalsLink">Open Publish</a></div>
+            </div>
+        </div>
+
+        <div class="app-grid cols-2 app-section">
+            <section class="app-card">
+                <div class="app-card-head">
+                    <h2>Up next <span class="app-faint" id="upNextCount"></span></h2>
+                    <a class="app-faint" href="/publisher.html">View all ›</a>
+                </div>
+                <div class="app-list" id="upNext"><div class="app-empty">Loading…</div></div>
+            </section>
+
+            <!-- PostCraft's own feature: AI picks the stories and sends drafts to Telegram. -->
+            <section class="app-card">
+                <div class="app-card-head">
+                    <h2>AI picks on Telegram</h2>
+                    <span class="app-chip" id="telegramChip">Checking…</span>
+                </div>
+                <p class="app-muted" style="margin:0 0 0.9rem;line-height:1.5;font-size:0.9rem;">
+                    For every scheduled slot, PostCraft finds fresh stories in your niche, scores them,
+                    writes fact-checked drafts and sends you the top picks on Telegram. Nothing is posted
+                    until you approve one.
+                </p>
+                <div class="app-faint" style="margin-bottom:0.5rem;">Fresh stories right now</div>
+                <div class="app-list" id="freshStories"><div class="app-empty">Loading…</div></div>
+                <div class="app-actions" style="margin-top:0.9rem;">
+                    <a class="app-btn" href="/create.html#feeds">All stories</a>
+                    <a class="app-btn" href="/publisher.html#connections" id="telegramAction">Telegram settings</a>
+                </div>
+            </section>
+        </div>
+
+        <section class="app-section">
+            <h2>Templates</h2>
+            <div class="app-grid cols-4" id="templates"></div>
+        </section>
+    </main>
+</div>
+
+<script src="/app-shell.js"></script>
+<script>
+(function () {
+    'use strict';
+    const S = window.AppShell;
+    const DAY = 24 * 60 * 60 * 1000;
+
+    const TEMPLATES = [
+        { title: 'A lesson from something you shipped this month', hint: 'What broke, what you changed, what you would tell a fresher.' },
+        { title: 'Your take on this week\'s biggest AI story in India', hint: 'One clear opinion, and who it matters for.' },
+        { title: 'A mistake people make when joining an early startup', hint: 'Concrete, from your own experience.' },
+        { title: 'One tool that saved your team hours, and why', hint: 'Name the job it does, not just the tool.' }
+    ];
+
+    function startOfWeek(date) {
+        const day = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+        const offset = (day.getDay() + 6) % 7; // Monday = 0
+        day.setDate(day.getDate() - offset);
+        return day;
+    }
+
+    function postedAt(item) {
+        return new Date(item.publishedAt || item.scheduledFor);
+    }
+
+    function renderStats(queue) {
+        const now = new Date();
+        const published = queue.filter((item) => item.status === 'published');
+        const thisWeek = startOfWeek(now).getTime();
+        const lastWeek = thisWeek - 7 * DAY;
+
+        const inThisWeek = published.filter((item) => postedAt(item).getTime() >= thisWeek).length;
+        const inLastWeek = published.filter((item) => {
+            const time = postedAt(item).getTime();
+            return time >= lastWeek && time < thisWeek;
+        }).length;
+        document.getElementById('weekPosts').textContent = inThisWeek;
+        const diff = inThisWeek - inLastWeek;
+        document.getElementById('weekCompare').innerHTML = diff === 0
+            ? `Same as last week (${inLastWeek})`
+            : `<span class="${diff > 0 ? 'app-up' : 'app-down'}">${diff > 0 ? '+' : ''}${diff}</span> vs last week (${inLastWeek})`;
+
+        // Consecutive weeks with at least one published post.
+        const weeks = new Set(published.map((item) => startOfWeek(postedAt(item)).getTime()));
+        let cursor = thisWeek;
+        let atRisk = false;
+        if (!weeks.has(cursor)) {
+            cursor -= 7 * DAY;
+            atRisk = true;
+        }
+        let streak = 0;
+        while (weeks.has(cursor)) {
+            streak += 1;
+            cursor -= 7 * DAY;
+        }
+        const badge = document.getElementById('streakBadge');
+        badge.textContent = streak;
+        badge.className = 'app-stat-badge ' + (streak && !atRisk ? 'is-good' : streak ? 'is-warn' : '');
+        document.getElementById('streakNote').innerHTML = streak === 0
+            ? `No streak yet · <a href="${S.composerUrl('')}">start a post</a>`
+            : atRisk
+                ? `At risk · <a href="${S.composerUrl('')}">post this week</a> to keep it`
+                : `${streak} week${streak === 1 ? '' : 's'} in a row`;
+
+        const waiting = queue.filter((item) => item.status === 'pending_confirmation').length;
+        document.getElementById('approvalsCount').textContent = waiting;
+    }
+
+    function isAutoSlot(item) {
+        return !item.content || String(item.content).includes('Scheduled news post');
+    }
+
+    function renderUpNext(queue) {
+        const now = Date.now();
+        const upcoming = queue
+            .filter((item) => (item.status === 'scheduled' || item.status === 'pending_confirmation') &&
+                new Date(item.scheduledFor).getTime() >= now - DAY)
+            .sort((a, b) => new Date(a.scheduledFor) - new Date(b.scheduledFor));
+        document.getElementById('upNextCount').textContent = `· ${upcoming.length} scheduled`;
+        const box = document.getElementById('upNext');
+        if (!upcoming.length) {
+            box.innerHTML = `<div class="app-empty">No posts scheduled yet.<br><br>
+                <a class="app-btn" href="${S.composerUrl('')}">+ Create post</a>
+                <a class="app-btn" href="/publisher.html">Set a schedule</a></div>`;
+            return;
+        }
+        box.innerHTML = upcoming.slice(0, 4).map((item) => {
+            const when = new Date(item.scheduledFor).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+            const waiting = item.status === 'pending_confirmation';
+            const text = isAutoSlot(item)
+                ? 'AI will pick stories and send you drafts on Telegram.'
+                : S.firstLine(item.content, 110);
+            const chip = waiting
+                ? '<span class="app-chip warn">Waiting for your pick</span>'
+                : isAutoSlot(item) ? '<span class="app-chip">AI slot</span>' : '<span class="app-chip good">Ready</span>';
+            return `<div class="app-row"><div class="app-row-main">
+                <div class="app-row-title">${S.escapeHtml(when)} ${chip}</div>
+                <div class="app-row-text">${S.escapeHtml(text)}</div>
+            </div></div>`;
+        }).join('');
+    }
+
+    function renderStories(stories) {
+        const box = document.getElementById('freshStories');
+        if (!stories.length) {
+            box.innerHTML = '<div class="app-empty">No fresh stories found right now.</div>';
+            return;
+        }
+        box.innerHTML = stories.slice(0, 3).map((story) => `
+            <div class="app-row">
+                <div class="app-row-main">
+                    <div class="app-row-title">${S.escapeHtml(story.title)}</div>
+                </div>
+                <div class="app-row-actions">
+                    <a class="app-btn small" href="${S.escapeHtml(S.composerUrl(story.title))}">Draft</a>
+                </div>
+            </div>`).join('');
+    }
+
+    function renderTemplates() {
+        document.getElementById('templates').innerHTML = TEMPLATES.map((template) => `
+            <a class="app-template" href="${S.escapeHtml(S.composerUrl(template.title))}">
+                <strong>${S.escapeHtml(template.title)}</strong>
+                <span class="app-faint">${S.escapeHtml(template.hint)}</span>
+                <span class="app-faint">Use template ›</span>
+            </a>`).join('');
+    }
+
+    async function main() {
+        const user = await S.start();
+        const now = new Date();
+        const hour = now.getHours();
+        const part = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+        const name = user.displayName || String(user.email || '').split('@')[0];
+        document.getElementById('greeting').textContent = name ? `${part}, ${name}!` : `${part}!`;
+        document.getElementById('today').textContent = now.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+        renderTemplates();
+
+        S.getJson('/publishing/overview').then((data) => {
+            const queue = data.queue || [];
+            renderStats(queue);
+            renderUpNext(queue);
+        }).catch((error) => {
+            document.getElementById('upNext').innerHTML = `<div class="app-empty">${S.escapeHtml(error.message)}</div>`;
+        });
+
+        S.getJson('/telegram/status').then((data) => {
+            const chip = document.getElementById('telegramChip');
+            chip.textContent = data.linked ? 'Telegram linked' : 'Telegram not linked';
+            chip.className = 'app-chip ' + (data.linked ? 'good' : 'warn');
+            if (!data.linked) document.getElementById('telegramAction').textContent = 'Link Telegram';
+        }).catch(() => {
+            document.getElementById('telegramChip').textContent = 'Status unavailable';
+        });
+
+        S.getJson('/publishing/feeds').then((data) => renderStories(data.stories || [])).catch((error) => {
+            document.getElementById('freshStories').innerHTML = `<div class="app-empty">${S.escapeHtml(error.message)}</div>`;
+        });
+    }
+
+    main();
+})();
+</script>
+</body>
+</html>

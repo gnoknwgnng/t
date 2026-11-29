@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Insights - PostCraft AI</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="icon" type="image/png" href="/logo.png">
+    <meta name="theme-color" content="#0f1115">
+    <link rel="stylesheet" href="/app-shell.css">
+</head>
+<body class="app" data-page="insights">
+<div class="app-shell">
+    <aside id="appSidebar" class="bf-side"></aside>
+
+    <main class="app-main">
+        <header class="app-head">
+            <div>
+                <h1>Insights</h1>
+                <p>LinkedIn · how your published posts are doing</p>
+            </div>
+            <div class="app-tabs" role="tablist" aria-label="Period" style="margin:0;border:none;">
+                <button type="button" class="app-tab" data-days="7" aria-selected="false">7 days</button>
+                <button type="button" class="app-tab" data-days="30" aria-selected="true">30 days</button>
+                <button type="button" class="app-tab" data-days="90" aria-selected="false">90 days</button>
+                <button type="button" class="app-tab" data-days="0" aria-selected="false">All time</button>
+            </div>
+        </header>
+
+        <div class="app-grid cols-4">
+            <div class="app-card"><div class="app-faint">Posts published</div><div class="app-stat-num" id="sumPosts">–</div></div>
+            <div class="app-card"><div class="app-faint">Impressions</div><div class="app-stat-num" id="sumImpressions">–</div></div>
+            <div class="app-card"><div class="app-faint">Reactions</div><div class="app-stat-num" id="sumReactions">–</div></div>
+            <div class="app-card"><div class="app-faint">Comments</div><div class="app-stat-num" id="sumComments">–</div></div>
+        </div>
+        <p class="app-faint" id="metricsNote" style="margin:0.6rem 0 0;"></p>
+
+        <div class="app-grid cols-2 app-section">
+            <section class="app-card">
+                <h2>Posts per week</h2>
+                <div class="app-bars" id="bars"></div>
+            </section>
+            <section class="app-card">
+                <h2>What's working</h2>
+                <div class="app-list" id="working"><div class="app-empty">Loading…</div></div>
+            </section>
+        </div>
+
+        <section class="app-card app-section">
+            <div class="app-card-head">
+                <h2>Published posts</h2>
+                <a class="app-faint" href="/publisher.html">Add results in Publish ›</a>
+            </div>
+            <div class="app-table-wrap">
+                <table class="app-table">
+                    <thead><tr><th>Date</th><th>Post</th><th>Format</th><th>Quality</th><th>Impr.</th><th>React.</th><th>Comm.</th><th></th></tr></thead>
+                    <tbody id="postRows"><tr><td colspan="8" class="app-empty">Loading…</td></tr></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+</div>
+
+<script src="/app-shell.js"></script>
+<script>
+(function () {
+    'use strict';
+    const S = window.AppShell;
+    const DAY = 24 * 60 * 60 * 1000;
+    let published = [];
+    let periodDays = 30;
+
+    const STRUCTURE_LABELS = {
+        contrarian: 'Contrarian', story_lesson: 'Story + lesson', three_point: 'Three points',
+        question_led: 'Question-led', before_after: 'Before / after'
+    };
+
+    function postedAt(item) {
+        return new Date(item.publishedAt || item.scheduledFor);
+    }
+
+    function metric(item, name) {
+        const value = item.metadata && item.metadata.metrics ? item.metadata.metrics[name] : null;
+        return value === null || value === undefined || value === '' ? null : Number(value);
+    }
+
+    function inPeriod(item) {
+        return !periodDays || postedAt(item).getTime() >= Date.now() - periodDays * DAY;
+    }
+
+    function format(n) {
+        return n === null ? '–' : Number(n).toLocaleString();
+    }
+
+    function render() {
+        const items = published.filter(inPeriod).sort((a, b) => postedAt(b) - postedAt(a));
+        const sum = (name) => {
+            const values = items.map((item) => metric(item, name)).filter((value) => value !== null && !Number.isNaN(value));
+            return values.length ? values.reduce((a, b) => a + b, 0) : null;
+        };
+        document.getElementById('sumPosts').textContent = items.length;
+        document.getElementById('sumImpressions').textContent = format(sum('impressions'));
+        document.getElementById('sumReactions').textContent = format(sum('reactions'));
+        document.getElementById('sumComments').textContent = format(sum('comments'));
+        const measured = items.filter((item) => metric(item, 'impressions') !== null).length;
+        document.getElementById('metricsNote').textContent = items.length
+            ? `Results come from the numbers you enter for each post. ${measured} of ${items.length} posts in this period have results.`
+            : '';
+
+        // Weekly bars: up to 12 weeks back, or the period length.
+        const weeks = Math.min(12, Math.max(1, Math.ceil((periodDays || 84) / 7)));
+        const now = Date.now();
+        const buckets = Array.from({ length: weeks }, (_, index) => {
+            const end = now - (weeks - 1 - index) * 7 * DAY;
+            const start = end - 7 * DAY;
+            return {
+                label: new Date(end).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+                count: published.filter((item) => { const t = postedAt(item).getTime(); return t > start && t <= end; }).length
+            };
+        });
+        const max = Math.max(1, ...buckets.map((bucket) => bucket.count));
+        document.getElementById('bars').innerHTML = buckets.map((bucket) => `
+            <div class="app-bar" title="${bucket.count} post${bucket.count === 1 ? '' : 's'} in the week to ${S.escapeHtml(bucket.label)}">
+                <span class="app-faint">${bucket.count || ''}</span>
+                <div class="app-bar-fill" style="height:${Math.round((bucket.count / max) * 100)}px"></div>
+                <span class="app-bar-label">${S.escapeHtml(bucket.label)}</span>
+            </div>`).join('');
+
+        document.getElementById('postRows').innerHTML = items.length ? items.map((item) => {
+            const meta = item.metadata || {};
+            const url = S.linkedInPostUrl(item);
+            return `<tr>
+                <td>${S.escapeHtml(postedAt(item).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))}</td>
+                <td>${S.escapeHtml(S.firstLine(item.content, 90))}</td>
+                <td>${S.escapeHtml(STRUCTURE_LABELS[meta.structure] || (meta.source === 'manual' ? 'Written by you' : '–'))}</td>
+                <td>${meta.qualityScore ? S.escapeHtml(meta.qualityScore + '/10') : '–'}</td>
+                <td>${format(metric(item, 'impressions'))}</td>
+                <td>${format(metric(item, 'reactions'))}</td>
+                <td>${format(metric(item, 'comments'))}</td>
+                <td>${url ? `<a href="${S.escapeHtml(url)}" target="_blank" rel="noopener">View ↗</a>` : ''}</td>
+            </tr>`;
+        }).join('') : '<tr><td colspan="8" class="app-empty">No published posts in this period.</td></tr>';
+    }
+
+    function renderWorking(data) {
+        const box = document.getElementById('working');
+        const lines = [];
+        (Array.isArray(data.flags) ? data.flags : []).forEach((flag) => {
+            lines.push(typeof flag === 'string' ? flag : (flag && (flag.text || flag.message)) || '');
+        });
+        // Each group: { name, posts, avgImpressions, engagementRate }, best first.
+        const describe = (label, groups, names) => {
+            const best = (Array.isArray(groups) ? groups : []).find((group) => group.posts > 0 && group.name !== 'unknown');
+            if (best) {
+                const name = (names && names[best.name]) || best.name.replace(/_/g, ' ');
+                lines.push(`${label}: "${name}" leads with about ${best.avgImpressions} impressions per post (${best.posts} measured, ${best.engagementRate}% engagement).`);
+            }
+        };
+        describe('Format', data.byStructure, STRUCTURE_LABELS);
+        describe('Hook', data.byHookType);
+        describe('Link placement', data.byLinkMode);
+        const clean = lines.filter(Boolean);
+        box.innerHTML = clean.length
+            ? clean.map((line) => `<div class="app-row"><div class="app-row-main app-row-text" style="-webkit-line-clamp:4;">${S.escapeHtml(line)}</div></div>`).join('')
+            : `<div class="app-empty">Not enough measured posts yet. Add impressions and reactions to a few posts in Publish, and patterns will show here.</div>`;
+    }
+
+    async function main() {
+        await S.start();
+        document.querySelectorAll('[data-days]').forEach((button) => {
+            button.addEventListener('click', () => {
+                periodDays = Number(button.dataset.days);
+                document.querySelectorAll('[data-days]').forEach((other) => other.setAttribute('aria-selected', String(other === button)));
+                render();
+            });
+        });
+        try {
+            const data = await S.getJson('/publishing/overview');
+            published = (data.queue || []).filter((item) => item.status === 'published');
+            render();
+        } catch (error) {
+            document.getElementById('postRows').innerHTML = `<tr><td colspan="8" class="app-empty">${S.escapeHtml(error.message)}</td></tr>`;
+        }
+        S.getJson('/publishing/performance').then(renderWorking).catch(() => renderWorking({}));
+    }
+
+    main();
+})();
+</script>
+</body>
+</html>
