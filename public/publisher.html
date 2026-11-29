@@ -1577,7 +1577,11 @@
         body.page-publisher .pb-metric b { font-size: 0.95rem; }
 
         body.page-publisher #pbDayPicker.is-hidden { display: none; }
-        body.page-publisher .pb-dayview { max-height: 640px; overflow-y: auto; border: 1px solid #262a33; border-radius: 12px; }
+        /* Fits the window, so scrolling to the current hour keeps it on screen. */
+        body.page-publisher .pb-dayview {
+            max-height: max(320px, min(640px, calc(100vh - 300px)));
+            overflow-y: auto; border: 1px solid #262a33; border-radius: 12px;
+        }
         body.page-publisher .pb-hour { display: grid; grid-template-columns: 4.2rem minmax(0, 1fr); border-top: 1px solid #20242c; min-height: 52px; }
         body.page-publisher .pb-hour:first-child { border-top: none; }
         body.page-publisher .pb-hour.is-now { background: rgba(155, 224, 122, 0.05); box-shadow: inset 3px 0 0 #9be07a; }
