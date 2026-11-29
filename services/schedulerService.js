@@ -4,6 +4,7 @@ const {
     saveQueueItems,
     saveQueueItem,
     updateQueueItemStatus,
+    claimQueueItem,
     createId,
     getProfile
 } = require('./publishingStore');
@@ -503,12 +504,24 @@ async function publishQueueItem(queueItemId, context = {}) {
         return queueItem;
     }
 
+    // Drafts are stored as "failed" with isDraft set; they are never sent.
+    if (queueItem.metadata?.isDraft) {
+        throw new Error('Drafts are not published. Add the draft to the queue first.');
+    }
+    if (queueItem.status === 'publishing') {
+        throw new Error('This post is already being published.');
+    }
+
+    // Claim the post: only one trigger (cron, Publish now, a retry) wins.
     queueItem.status = 'publishing';
     queueItem.updatedAt = new Date().toISOString();
-    await updateQueueItemStatus(queueItem.id, {
+    const claimed = await claimQueueItem(queueItem.id, ['scheduled', 'failed'], {
         status: queueItem.status,
         updatedAt: queueItem.updatedAt
     }, effectiveContext);
+    if (!claimed) {
+        throw new Error('This post was changed or removed just as publishing started.');
+    }
 
     try {
         if (needsTelegramChoice(queueItem)) {
@@ -548,7 +561,10 @@ async function publishQueueItem(queueItemId, context = {}) {
                 linkMode: prepared.linkMode,
                 playbookVersion: prepared.playbookVersion,
                 telegramChatId: profile.telegramChatId,
-                verificationSentAt: new Date().toISOString()
+                verificationSentAt: new Date().toISOString(),
+                // Ties the Telegram buttons to this set of drafts, so a button
+                // from an older message cannot approve a replaced draft.
+                draftSetId: Math.random().toString(36).slice(2, 8)
             };
 
             const delivered = await telegramService.sendDraftOptions(profile.telegramChatId, queueItem, schedule, prepared);
@@ -579,6 +595,12 @@ async function publishQueueItem(queueItemId, context = {}) {
             return queueItem;
         }
 
+        // Recorded before LinkedIn is called: if this run is cut off after
+        // LinkedIn accepted the post, the stuck-post recovery below marks it
+        // for checking instead of sending it a second time.
+        queueItem.metadata = { ...(queueItem.metadata || {}), publishAttemptAt: new Date().toISOString() };
+        await updateQueueItemStatus(queueItem.id, { metadata: queueItem.metadata, updatedAt: new Date().toISOString() }, effectiveContext);
+
         const result = await publishToPlatform(queueItem.platform, account, queueItem);
         queueItem.status = 'published';
         queueItem.publishedAt = new Date().toISOString();
@@ -594,7 +616,13 @@ async function publishQueueItem(queueItemId, context = {}) {
     }
 
     queueItem.updatedAt = new Date().toISOString();
-    await saveQueueItem(queueItem, effectiveContext);
+    // A post that went out must be recorded; one retry covers a brief
+    // database hiccup.
+    try {
+        await saveQueueItem(queueItem, effectiveContext);
+    } catch (error) {
+        await saveQueueItem(queueItem, effectiveContext);
+    }
     return queueItem;
 }
 
@@ -626,9 +654,15 @@ async function publishDueQueueItems(options = {}, context = {}) {
     for (const item of state.queue) {
         if (item.platform === 'linkedin' && item.status === 'publishing' &&
             new Date(item.updatedAt || item.createdAt || 0).getTime() < staleBefore) {
-            item.status = 'scheduled';
-            item.updatedAt = new Date().toISOString();
-            await saveQueueItem(item, effectiveContext);
+            const patch = { updatedAt: new Date().toISOString() };
+            if (item.metadata?.publishAttemptAt && !item.providerId) {
+                // LinkedIn may already have the post: do not send it again.
+                patch.status = 'failed';
+                patch.error = 'Publishing was interrupted. Check your LinkedIn profile before trying again.';
+            } else {
+                patch.status = 'scheduled';
+            }
+            await claimQueueItem(item.id, ['publishing'], patch, effectiveContext);
         }
     }
 
@@ -656,7 +690,12 @@ async function publishDueQueueItems(options = {}, context = {}) {
 
     const items = [];
     for (const item of dueItems) {
-        items.push(await publishQueueItem(item.id, effectiveContext));
+        try {
+            items.push(await publishQueueItem(item.id, effectiveContext));
+        } catch (error) {
+            console.error(`Scheduler: could not publish ${item.id}:`, error.message);
+            items.push({ ...item, status: 'failed', error: error.message });
+        }
     }
 
     return {

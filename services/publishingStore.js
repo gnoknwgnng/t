@@ -585,6 +585,33 @@ async function updateQueueItem(queueItemId, patch, context = {}) {
     return queueItem;
 }
 
+// Claims a queue item for one worker: applies `patch` only while the item is
+// still in one of `fromStatuses`, and reports whether this call won. Two
+// triggers racing (cron, "Publish now", a Telegram tap) can then never both
+// publish the same post, and a post deleted meanwhile is not claimed.
+async function claimQueueItem(queueItemId, fromStatuses, patch, context = {}) {
+    if (isSupabaseEnabled) {
+        try {
+            const response = await axios.patch(`${SUPABASE_REST_BASE}/queue_items`, buildQueueUpdatePayload(patch), {
+                params: buildUserFilterParams({ id: `eq.${queueItemId}`, status: `in.(${fromStatuses.join(',')})` }, context),
+                headers: supabaseHeaders('return=representation')
+            });
+            return Array.isArray(response.data) && response.data.length > 0;
+        } catch (error) {
+            throw createSupabaseError(error, 'queue_items');
+        }
+    }
+
+    const state = await readLocalState(context);
+    const queueItem = state.queue.find((item) => item.id === queueItemId);
+    if (!queueItem || !fromStatuses.includes(queueItem.status)) {
+        return false;
+    }
+    Object.assign(queueItem, patch);
+    await writeLocalState(state, context);
+    return true;
+}
+
 // Removes queue items by id for the user in `context` (the user filter is
 // applied to the delete itself, so one person can never remove another's).
 async function deleteQueueItems(queueItemIds, context = {}) {
@@ -942,6 +969,7 @@ module.exports = {
     saveQueueItem,
     updateQueueItemStatus,
     updateQueueItem,
+    claimQueueItem,
     deleteQueueItems,
     deleteSchedule,
     createId,

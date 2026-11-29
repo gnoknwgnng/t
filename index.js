@@ -4,7 +4,7 @@ const cors = require('cors');
 const axios = require('axios');
 const cookie = require('cookie');
 const LinkedInPostGenerator = require('./linkedinPostGenerator');
-const { readState, writeState, createId, upsertProfile, getProfile, createTelegramLinkCode, unlinkTelegramChat, updateQueueItem, saveQueueItem, saveSchedule, deleteQueueItems, deleteSchedule, listProfilesWithTelegram } = require('./services/publishingStore');
+const { readState, writeState, createId, upsertProfile, getProfile, createTelegramLinkCode, unlinkTelegramChat, updateQueueItem, saveQueueItem, saveSchedule, saveAccount, deleteQueueItems, deleteSchedule, listProfilesWithTelegram } = require('./services/publishingStore');
 const { createScheduleAndQueue, publishQueueItem, publishDueQueueItems, startScheduler } = require('./services/schedulerService');
 const newsService = require('./services/newsService');
 const storyScorer = require('./services/storyScorer');
@@ -247,7 +247,6 @@ app.post('/publishing/accounts', async (req, res) => {
             return res.status(400).json({ success: false, error: 'Only linkedin accounts are supported.' });
         }
 
-        const state = await readState(req.userContext);
         const account = {
             id: createId('account'),
             platform,
@@ -259,9 +258,10 @@ app.post('/publishing/accounts', async (req, res) => {
             status: 'connected'
         };
 
-        state.accounts.push(account);
-        await writeState(state, req.userContext);
-        res.json({ success: true, account });
+        // Saves this one row. Rewriting the whole state from an older read
+        // could undo a post the scheduler just published, or drop new posts.
+        await saveAccount({ ...account, userId: req.userContext.userId }, req.userContext);
+        res.json({ success: true, account: { ...account, accessToken: undefined } });
     } catch (error) {
         res.status(500).json({ success: false, error: 'Failed to save account', details: error.message });
     }
@@ -451,6 +451,10 @@ app.post('/publishing/schedules', async (req, res) => {
         if (!platform || !accountId || !postsPerWeek) {
             return res.status(400).json({ success: false, error: 'platform, accountId, and postsPerWeek are required' });
         }
+        const perWeek = Number(postsPerWeek);
+        if (!Number.isInteger(perWeek) || perWeek < 1 || perWeek > 10) {
+            return res.status(400).json({ success: false, error: 'Posts per week must be between 1 and 10.' });
+        }
 
         if (platform !== 'linkedin') {
             return res.status(400).json({ success: false, error: 'Only linkedin schedules are supported.' });
@@ -525,6 +529,12 @@ app.post('/publishing/queue/:id/publish', async (req, res) => {
 
         if (existingItem.platform !== 'linkedin') {
             return res.status(400).json({ success: false, error: 'Only linkedin queue items can be published.' });
+        }
+        if (existingItem.metadata?.isDraft) {
+            return res.status(409).json({ success: false, error: 'Drafts are not published. Add the draft to the queue first.' });
+        }
+        if (existingItem.status === 'publishing') {
+            return res.status(409).json({ success: false, error: 'This post is already being published.' });
         }
 
         const item = await publishQueueItem(req.params.id, req.userContext);
@@ -829,6 +839,12 @@ app.patch('/publishing/queue/:id', async (req, res) => {
         const patch = { updatedAt: new Date().toISOString() };
 
         if (hasContent) {
+            if (content.trim().length > 3000) {
+                return res.status(400).json({ success: false, error: 'Posts must be 3000 characters or less.' });
+            }
+            if (item.status === 'publishing') {
+                return res.status(409).json({ success: false, error: 'This post is being published right now.' });
+            }
             patch.content = content.trim();
             patch.metadata = { ...(item.metadata || {}), contentStatus: 'manually_edited' };
         }
@@ -840,6 +856,11 @@ app.patch('/publishing/queue/:id', async (req, res) => {
             const when = new Date(scheduledFor);
             if (Number.isNaN(when.getTime())) {
                 return res.status(400).json({ success: false, error: 'scheduledFor is not a valid date' });
+            }
+            // A time in the past would publish at the next check without
+            // warning; "Share now" is the way to post immediately.
+            if (when.getTime() < Date.now() - 60 * 1000) {
+                return res.status(400).json({ success: false, error: 'That time has already passed. Pick a time in the future, or use Share now.' });
             }
             patch.scheduledFor = when.toISOString();
             // Moving a failed or waiting post, or giving a draft a time, puts it
@@ -934,13 +955,27 @@ app.get('/publishing/playbook', async (req, res) => {
 
 // Runs the web research now. Shared by the signed-in "refresh" button, the
 // weekly cron below and the Telegram /refresh command.
-async function runPlaybookRefresh() {
+let playbookRefreshRunning = null;
+
+// `onlyUserId`: when someone presses "Research now", only they hear about the
+// result. The weekly cron (no user) tells everyone with Telegram linked.
+async function runPlaybookRefresh(onlyUserId = null) {
+    if (playbookRefreshRunning) {
+        return playbookRefreshRunning;
+    }
+    playbookRefreshRunning = runPlaybookRefreshOnce(onlyUserId)
+        .finally(() => { playbookRefreshRunning = null; });
+    return playbookRefreshRunning;
+}
+
+async function runPlaybookRefreshOnce(onlyUserId) {
     const result = await playbookService.refreshPlaybook({ generator: new LinkedInPostGenerator() });
 
-    // Tell everyone with Telegram linked what changed (and nothing more).
+    // Tell people with Telegram linked what changed (and nothing more).
     if (result.playbook) {
         try {
-            const profiles = await listProfilesWithTelegram();
+            const profiles = (await listProfilesWithTelegram())
+                .filter((profile) => !onlyUserId || profile.id === onlyUserId);
             for (const profile of profiles) {
                 const state = await readState({ userId: profile.id });
                 const learning = playbookService.applyAccountLearning(result.playbook, state.queue.filter((item) => item.status === 'published'));
@@ -955,7 +990,7 @@ async function runPlaybookRefresh() {
 
 app.post('/publishing/playbook/refresh', async (req, res) => {
     try {
-        const result = await runPlaybookRefresh();
+        const result = await runPlaybookRefresh(req.userContext.userId);
         res.json({ success: result.ok, reason: result.reason || '', changes: result.changes || [], playbook: result.playbook || null });
     } catch (error) {
         res.status(500).json({ success: false, error: 'Research failed', details: error.message });
@@ -1096,6 +1131,7 @@ const generateCalendarHandler = async (req, res) => {
         }
 
         const selectedPlatform = 'linkedin';
+        const generator = new LinkedInPostGenerator();
         generator.setPlatform(selectedPlatform);
 
         // Set company information
@@ -1143,7 +1179,8 @@ app.post('/generate', requireAuth, generateCalendarHandler);
 app.get('/telegram/status', requireAuth, async (req, res) => {
     try {
         if (isVercel) {
-            const siteUrl = getLinkedInOAuthConfig(req).siteUrl;
+            // The configured address, so a forged Host header cannot move it.
+            const siteUrl = process.env.PUBLIC_SITE_URL || getLinkedInOAuthConfig(req).siteUrl;
             await telegramService.setupWebhook(siteUrl);
         }
         const profile = await getProfile(req.userContext.userId);
@@ -1273,8 +1310,18 @@ app.get('/api/cron/research', async (req, res) => {
 });
 
 // Telegram Webhook Endpoint: Triggered by Telegram when running serverless on Vercel
+let webhookReRegistered = false;
 app.post('/api/telegram/webhook', async (req, res) => {
     try {
+        if (!telegramService.isValidWebhookSecret(req.get('x-telegram-bot-api-secret-token'))) {
+            // A webhook registered before the secret existed sends no header.
+            // Re-register once with the secret; Telegram retries the update.
+            if (!webhookReRegistered && process.env.PUBLIC_SITE_URL) {
+                webhookReRegistered = true;
+                telegramService.setupWebhook(process.env.PUBLIC_SITE_URL).catch(() => {});
+            }
+            return res.status(401).json({ success: false, error: 'Unauthorized' });
+        }
         await telegramService.handleWebhookUpdate(req.body);
         res.json({ success: true });
     } catch (error) {

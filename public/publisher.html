@@ -1842,7 +1842,7 @@
                 <div class="bf-toolbar">
                     <div class="bf-tabs" role="tablist" aria-label="Post status">
                         <button type="button" class="bf-tab" role="tab" data-tab="queue" aria-selected="true" onclick="setTab('queue')">Queue <span class="bf-count" id="tabCountQueue">0</span></button>
-                        <button type="button" class="bf-tab" role="tab" data-tab="drafts" aria-selected="false" onclick="setTab('drafts')" title="Unscheduled drafts. PostCraft creates posts on a schedule, so this is empty for now.">Drafts <span class="bf-count" id="tabCountDrafts">0</span></button>
+                        <button type="button" class="bf-tab" role="tab" data-tab="drafts" aria-selected="false" onclick="setTab('drafts')" title="Posts saved without a time. Use Save draft in the composer.">Drafts <span class="bf-count" id="tabCountDrafts">0</span></button>
                         <button type="button" class="bf-tab" role="tab" data-tab="approvals" aria-selected="false" onclick="setTab('approvals')">Approvals <span class="bf-count" id="tabCountApprovals">0</span></button>
                         <button type="button" class="bf-tab" role="tab" data-tab="sent" aria-selected="false" onclick="setTab('sent')">Sent <span class="bf-count" id="tabCountSent">0</span></button>
                     </div>
@@ -2232,8 +2232,10 @@
         const defaultEndDate = new Date(today);
         defaultEndDate.setDate(defaultEndDate.getDate() + 27);
 
-        startDateInput.value = today.toISOString().split('T')[0];
-        endDateInput.value = defaultEndDate.toISOString().split('T')[0];
+        // Local dates: toISOString() is UTC, which is yesterday before 5:30 AM IST.
+        const localDate = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+        startDateInput.value = localDate(today);
+        endDateInput.value = localDate(defaultEndDate);
 
         // Preferred time: the server expects an hour 0-23; show each one as
         // a clock time in the visitor's own format (10:00 AM / 10:00).
@@ -2463,7 +2465,11 @@
         }
 
         async function signOut() {
-            await fetch('/auth/logout', { method: 'POST' });
+            try {
+                await fetch('/auth/logout', { method: 'POST' });
+            } catch (error) {
+                notifyError('Could not reach the server to sign out. You are signed out on this device.');
+            }
             localStorage.removeItem('postcraftSignedIn');
             localStorage.removeItem('postcraftUserEmail');
             localStorage.removeItem('postcraftUserName');
@@ -3173,6 +3179,7 @@
 
             calMonthLabel.textContent = calendarMonth.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
             const monthItems = currentQueue.filter((item) => {
+                if (isDraftItem(item)) return false;
                 const date = new Date(item.scheduledFor);
                 return date.getFullYear() === year && date.getMonth() === month;
             });
@@ -3234,7 +3241,7 @@
                 return;
             }
 
-            const items = currentQueue.filter((item) => queueItemDayKey(item) === openDayKey);
+            const items = currentQueue.filter((item) => !isDraftItem(item) && queueItemDayKey(item) === openDayKey);
             if (!items.length) {
                 closeQueueDay();
                 return;
@@ -3257,7 +3264,7 @@
 
         // Every day that has at least one post, oldest first.
         function daysWithPosts() {
-            return [...new Set(currentQueue.map(queueItemDayKey).filter(Boolean))].sort();
+            return [...new Set(currentQueue.filter((item) => !isDraftItem(item)).map(queueItemDayKey).filter(Boolean))].sort();
         }
 
         // Moves the pop-up to the previous (-1) or next (+1) day with posts.
@@ -3500,7 +3507,17 @@
                 return;
             }
 
-            const overview = await fetchOverview();
+            let overview;
+            try {
+                overview = await fetchOverview();
+            } catch (error) {
+                notifyError(`Could not load your posts: ${error.message || 'network error'}. Refresh to try again.`);
+                return;
+            }
+            if (overview && overview.success === false) {
+                notifyError(`Could not load your posts: ${overview.error || 'server error'}. Refresh to try again.`);
+                return;
+            }
             queueLoaded = true;
             renderAccounts(overview.accounts || []);
             renderQueue(overview.queue || []);
@@ -3594,7 +3611,8 @@
             }
 
             // The dates and the preferred time are on this person's clock.
-            data.timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+            // The channel's time zone (Posting schedule), like the rest of the page.
+            data.timeZone = (window.PB && PB.settings().timeZone) || Intl.DateTimeFormat().resolvedOptions().timeZone || '';
 
             if (data.startDate && data.endDate && new Date(data.endDate) < new Date(data.startDate)) {
                 notifyError('End date must be on or after the start date.');

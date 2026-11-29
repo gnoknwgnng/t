@@ -444,10 +444,17 @@ async function writeDraft({ generator, story: storyIn, topic, structure, hookTyp
         // Serverless functions are stopped after about a minute. Past the
         // budget, keep the best draft so far instead of starting another try.
         if (best && Date.now() - started > DRAFT_TIME_BUDGET_MS) break;
-        const raw = await generator.generateJSON(
-            buildDraftPrompt({ story, topic, structure, hookType, playbook, voice: voiceToUse, myAngle, feedback }),
-            { temperature: 0.8 }
-        );
+        let raw;
+        try {
+            raw = await generator.generateJSON(
+                buildDraftPrompt({ story, topic, structure, hookType, playbook, voice: voiceToUse, myAngle, feedback }),
+                { temperature: 0.8 }
+            );
+        } catch (error) {
+            // A failed rewrite keeps the earlier draft instead of losing it.
+            if (best) break;
+            throw error;
+        }
         const draft = normalizeDraft(raw, story, playbook, myAngle);
         const check = checkDraft(draft, playbook);
 

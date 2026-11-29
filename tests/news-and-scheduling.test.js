@@ -411,6 +411,30 @@ const HOUR = 3600000;
             assert.deepStrictEqual(retagged.json.item.metadata.tags, ['growth']);
         });
 
+        await runTest('safety: drafts cannot be published, past times and bad sizes are refused', async () => {
+            const draft = await call('POST', '/publishing/queue', { cookie: alice, body: { content: 'Never publish me', draft: true } });
+            assert.strictEqual(draft.status, 201);
+            const publish = await call('POST', '/publishing/queue/' + draft.json.item.id + '/publish', { cookie: alice });
+            assert.strictEqual(publish.status, 409, 'a draft reached the publish step');
+            await assert.rejects(() => scheduler.publishQueueItem(draft.json.item.id, { ...aliceContext, localOnly: true }), /Drafts are not published/);
+
+            const past = await call('PATCH', '/publishing/queue/' + draft.json.item.id, { cookie: alice, body: { scheduledFor: new Date(Date.now() - 5 * HOUR).toISOString() } });
+            assert.strictEqual(past.status, 400, 'a past time would publish without warning');
+            const tooLong = await call('PATCH', '/publishing/queue/' + draft.json.item.id, { cookie: alice, body: { content: 'x'.repeat(3001) } });
+            assert.strictEqual(tooLong.status, 400);
+
+            const tooMany = await call('POST', '/publishing/schedules', {
+                cookie: alice,
+                body: { platform: 'linkedin', accountId: 'account_alice', postsPerWeek: 11, preferredHour: 9, categories: ['niche'], cadence: 'daily' }
+            });
+            assert.strictEqual(tooMany.status, 400, 'the database allows at most 10 posts a week');
+        });
+
+        await runTest('safety: the Telegram webhook refuses calls without the secret', async () => {
+            const forged = await call('POST', '/api/telegram/webhook', { body: { callback_query: { id: '1', data: 'qd:queue_x:0', message: { chat: { id: 1 } } } } });
+            assert.strictEqual(forged.status, 401);
+        });
+
         await runTest('LinkedIn: a post with an image uploads it first and attaches it; text posts are unchanged', async () => {
             const axios = require('axios');
             const { publishToPlatform } = require('../services/platformPublishers');

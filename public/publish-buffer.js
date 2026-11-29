@@ -573,8 +573,9 @@
             const response = await fetch('/publishing/settings');
             const data = await response.json();
             if (data && data.success && data.settings) settings = data.settings;
+            else throw new Error(data && data.error ? data.error : `status ${response.status}`);
         } catch (error) {
-            /* keep the defaults */
+            notifyError(`Could not load your posting times (${error.message}). Showing the defaults; refresh before scheduling.`);
         }
         renderHeaderBits();
         renderQueueCalendar();
@@ -784,6 +785,9 @@
                 document.getElementById('composerWhen').value = toLocalInputInTz(options.when);
             } else {
                 mode.value = PB.nextAvailableSlot() ? 'next' : 'custom';
+                // Default custom time: the next full hour, in the channel's zone.
+                const nextHour = Math.ceil((Date.now() + MINUTE) / (60 * MINUTE)) * 60 * MINUTE;
+                document.getElementById('composerWhen').value = toLocalInputInTz(nextHour);
             }
             PB.onModeChange();
         }
@@ -794,12 +798,19 @@
         PB.updatePreview();
     };
 
-    // The editor's datetime box is in the browser's own time, which for most
-    // people is the channel's time zone too.
+    // The composer's date and time box shows the channel's time zone (the
+    // hint under it says which), and is read back in that zone.
     function toLocalInputInTz(time) {
-        const date = new Date(time);
+        const p = tzParts(time, settings.timeZone);
         const pad = (value) => String(value).padStart(2, '0');
-        return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+        return `${p.y}-${pad(p.m)}-${pad(p.d)}T${pad(p.hh)}:${pad(p.mm)}`;
+    }
+
+    function fromInputInTz(value) {
+        const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(String(value || ''));
+        if (!match) return NaN;
+        const [, y, m, d, hh, mm] = match.map(Number);
+        return zonedToUtc(y, m, d, hh, mm, settings.timeZone).getTime();
     }
 
     PB.onModeChange = function () {
@@ -859,7 +870,7 @@
         const response = await fetch(url, options);
         const data = await response.json().catch(() => ({}));
         if (!response.ok || data.success === false) {
-            throw new Error(data.error || data.details || `Request failed (${response.status}).`);
+            throw new Error(data.error || data.details || (data.item && data.item.error) || `Request failed (${response.status}).`);
         }
         return data;
     }
@@ -909,25 +920,33 @@
         } else if (mode === 'now') {
             when = Date.now();
         } else {
-            when = new Date(document.getElementById('composerWhen').value).getTime();
+            when = fromInputInTz(document.getElementById('composerWhen').value);
             if (Number.isNaN(when)) { message.textContent = 'Choose a valid date and time.'; return; }
+            if (when < Date.now() - MINUTE) { message.textContent = 'That time has already passed. Pick a later time, or choose Now.'; return; }
         }
 
         await PostCraftUI.withBusy(button, mode === 'now' ? 'Publishing…' : 'Saving…', async () => {
             try {
-                // Make room first, so the new post never shares a slot.
-                if (plan) {
-                    for (const move of [...plan.moves].reverse()) {
-                        await requestJson(`/publishing/queue/${encodeURIComponent(move.id)}`, {
-                            method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ scheduledFor: new Date(move.to).toISOString() })
-                        });
-                    }
-                }
                 const created = await requestJson('/publishing/queue', {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ ...payload, scheduledFor: new Date(when).toISOString() })
                 });
+                // Then move the queued posts back one slot each (last first).
+                // If a move fails, the new post is already saved and the
+                // message says which post still needs moving.
+                if (plan) {
+                    for (const move of [...plan.moves].reverse()) {
+                        try {
+                            await requestJson(`/publishing/queue/${encodeURIComponent(move.id)}`, {
+                                method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ scheduledFor: new Date(move.to).toISOString() })
+                            });
+                        } catch (error) {
+                            notifyError(`Your post was added, but a queued post could not be moved back: ${error.message}`);
+                            break;
+                        }
+                    }
+                }
                 if (mode === 'now') {
                     const published = await requestJson(`/publishing/queue/${encodeURIComponent(created.item.id)}/publish`, { method: 'POST' })
                         .catch((error) => ({ success: false, error: error.message }));

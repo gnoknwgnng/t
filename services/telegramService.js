@@ -4,6 +4,7 @@ const LinkedInPostGenerator = require('../linkedinPostGenerator');
 const {
     readState,
     updateQueueItem,
+    claimQueueItem,
     getProfileByTelegramChatId,
     linkTelegramChatByCode
 } = require('./publishingStore');
@@ -49,11 +50,30 @@ class TelegramService {
         return `https://t.me/${this.botUsername}?start=${encodeURIComponent(code)}`;
     }
 
+    // The secret Telegram sends back in X-Telegram-Bot-Api-Secret-Token with
+    // every webhook call. TELEGRAM_WEBHOOK_SECRET if set; otherwise derived
+    // from the bot token, so it needs no extra setting and stays private.
+    getWebhookSecret() {
+        if (process.env.TELEGRAM_WEBHOOK_SECRET) {
+            return String(process.env.TELEGRAM_WEBHOOK_SECRET).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 256);
+        }
+        return require('crypto').createHash('sha256').update(`postcraft-webhook:${this.token}`).digest('hex');
+    }
+
+    isValidWebhookSecret(value) {
+        if (!this.isConfigured()) return false;
+        const expected = Buffer.from(this.getWebhookSecret());
+        const given = Buffer.from(String(value || ''));
+        return given.length === expected.length && require('crypto').timingSafeEqual(given, expected);
+    }
+
     async setupWebhook(siteUrl) {
         if (!this.isConfigured()) return null;
         const targetUrl = `${String(siteUrl || '').replace(/\/+$/, '')}/api/telegram/webhook`;
         try {
-            const response = await axios.get(`${this.baseUrl}/setWebhook`, { params: { url: targetUrl } });
+            const response = await axios.get(`${this.baseUrl}/setWebhook`, {
+                params: { url: targetUrl, secret_token: this.getWebhookSecret() }
+            });
             console.log(`🤖 [TelegramService] Registered Telegram Webhook to ${targetUrl}:`, response.data);
             return response.data;
         } catch (error) {
@@ -212,7 +232,7 @@ class TelegramService {
 
             await this.sendMessage(chatId, `${header}\n\n${String(draft.final_text).slice(0, 3300)}`, {
                 disable_web_page_preview: true,
-                reply_markup: { inline_keyboard: [[{ text: `Approve draft ${index + 1}`, callback_data: `qd:${queueItem.id}:${index}` }]] }
+                reply_markup: { inline_keyboard: [[{ text: `Approve draft ${index + 1}`, callback_data: `qd:${queueItem.id}:${index}:${queueItem.metadata?.draftSetId || ''}` }]] }
             });
         }
 
@@ -248,15 +268,30 @@ class TelegramService {
         return { profile, state, queueItem };
     }
 
-    async handleDraftApproval({ chatId, callbackQueryId, queueItemId, choiceIndex }) {
+    async handleDraftApproval({ chatId, callbackQueryId, queueItemId, choiceIndex, draftSetId }) {
         try {
             const loaded = await this.loadOwnedPendingItem(chatId, callbackQueryId, queueItemId);
             if (!loaded) return;
             const { profile, state, queueItem } = loaded;
 
+            // A button from a message whose drafts were since rewritten.
+            if (draftSetId && queueItem.metadata?.draftSetId && draftSetId !== queueItem.metadata.draftSetId) {
+                await this.answerCallbackQuery(callbackQueryId, 'These drafts were replaced. Use the buttons on the newest message.');
+                return;
+            }
+
             const account = state.accounts.find((item) => item.id === queueItem.accountId);
             if (!account) {
                 await this.answerCallbackQuery(callbackQueryId, 'Connected LinkedIn account not found.');
+                return;
+            }
+
+            // Only the first tap wins: a second tap (or another instance
+            // handling a retried update) finds the post already claimed.
+            const claimed = await claimQueueItem(queueItem.id, ['pending_confirmation'],
+                { status: 'publishing', updatedAt: new Date().toISOString() }, { userId: profile.id });
+            if (!claimed) {
+                await this.answerCallbackQuery(callbackQueryId, 'This post is already being published.');
                 return;
             }
 
@@ -332,13 +367,18 @@ class TelegramService {
             return;
         }
 
-        await updateQueueItem(waiting.id, {
-            metadata: { ...waiting.metadata, drafts: prepared.drafts, myAngle: angle, verificationSentAt: new Date().toISOString() },
-            updatedAt: new Date().toISOString()
-        }, { userId: profile.id });
+        // A new draft set id makes the buttons on the earlier message stale.
+        const metadata = {
+            ...waiting.metadata,
+            drafts: prepared.drafts,
+            myAngle: angle,
+            verificationSentAt: new Date().toISOString(),
+            draftSetId: Math.random().toString(36).slice(2, 8)
+        };
+        await updateQueueItem(waiting.id, { metadata, updatedAt: new Date().toISOString() }, { userId: profile.id });
 
         const schedule = state.schedules.find((item) => item.id === waiting.scheduleId) || {};
-        await this.sendDraftOptions(chatId, waiting, schedule, prepared);
+        await this.sendDraftOptions(chatId, { ...waiting, metadata }, schedule, prepared);
     }
 
     // /refresh - research the current state of LinkedIn reach now.
@@ -582,8 +622,8 @@ class TelegramService {
             const chatId = cq.message?.chat?.id;
             const data = String(cq.data || '');
             if (chatId && data.startsWith('qd:')) {
-                const [, queueItemId, choiceIndexStr] = data.split(':');
-                await this.handleDraftApproval({ chatId, callbackQueryId: cq.id, queueItemId, choiceIndex: Number(choiceIndexStr) });
+                const [, queueItemId, choiceIndexStr, draftSetId] = data.split(':');
+                await this.handleDraftApproval({ chatId, callbackQueryId: cq.id, queueItemId, choiceIndex: Number(choiceIndexStr), draftSetId });
             } else if (chatId && data.startsWith('qx:')) {
                 await this.handleDraftSkip({ chatId, callbackQueryId: cq.id, queueItemId: data.split(':')[1] });
             } else if (chatId && data.startsWith('qc:')) {

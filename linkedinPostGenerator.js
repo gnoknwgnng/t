@@ -5,8 +5,13 @@ const contentSettings = require('./config/contentSettings');
 
 class LinkedInPostGenerator {
     constructor() {
+        // A hung model call must not outlive the 60-second serverless limit:
+        // each call gets 25 seconds, and the model fallback list below does
+        // the retrying, not the SDK.
         this.groq = new Groq({
-            apiKey: process.env.GROQ_API_KEY || ''
+            apiKey: process.env.GROQ_API_KEY || '',
+            timeout: Number(process.env.GROQ_TIMEOUT_MS) || 25000,
+            maxRetries: 0
         });
         this.companyInfo = {};
 
