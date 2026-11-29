@@ -1497,6 +1497,13 @@
            range and disagreed with them, so they are hidden. */
         body.page-publisher #calStats { display: none; }
         body.page-publisher .cal-nav.is-hidden { visibility: hidden; }
+        body.page-publisher .bf-empty p { margin: 0 0 0.9rem; }
+        body.page-publisher .bf-empty-actions { display: flex; gap: 0.5rem; justify-content: center; flex-wrap: wrap; }
+        body.page-publisher .bf-empty-btn {
+            background: #1d2028; color: #e8eaed; border: 1px solid #333946; border-radius: 8px;
+            padding: 0.5rem 0.9rem; font: inherit; font-size: 0.88rem; font-weight: 600; cursor: pointer;
+        }
+        body.page-publisher .bf-empty-btn.primary { background: #9be07a; color: #0f1115; border-color: #9be07a; }
         body.page-publisher .composer-row { display: flex; gap: 0.5rem; }
         body.page-publisher .composer-image { display: grid; gap: 0.5rem; }
         body.page-publisher .composer-image-head { display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
@@ -2859,7 +2866,24 @@
             // Sent shows the newest first; the other tabs the soonest first.
             if (activeTab === 'sent') items.reverse();
             if (!items.length) {
-                container.innerHTML = '<div class="bf-empty">Nothing in this tab yet.</div>';
+                // An empty tab says why, and offers the next step.
+                const sentCount = currentQueue.filter(TAB_MATCH.sent).length;
+                const EMPTY = {
+                    queue: 'Your queue is empty. Nothing is scheduled to go out.',
+                    drafts: 'No drafts. Posts are written when you schedule them.',
+                    approvals: 'Nothing is waiting for your pick on Telegram.',
+                    sent: 'Nothing has been published yet.'
+                };
+                container.innerHTML = `
+                    <div class="bf-empty">
+                        <p>${escapeHtml(EMPTY[activeTab] || 'Nothing here yet.')}</p>
+                        <div class="bf-empty-actions">
+                            <button type="button" class="bf-empty-btn primary" onclick="openComposer()">+ New post</button>
+                            ${activeTab !== 'sent' && sentCount
+                                ? `<button type="button" class="bf-empty-btn" onclick="setTab('sent')">See sent posts (${sentCount})</button>`
+                                : ''}
+                        </div>
+                    </div>`;
                 return;
             }
             container.innerHTML = items.map((item) => {
