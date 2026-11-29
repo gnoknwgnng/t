@@ -4,7 +4,7 @@ const cors = require('cors');
 const axios = require('axios');
 const cookie = require('cookie');
 const LinkedInPostGenerator = require('./linkedinPostGenerator');
-const { readState, writeState, createId, upsertProfile, getProfile, createTelegramLinkCode, unlinkTelegramChat, updateQueueItem, deleteQueueItems, deleteSchedule, listProfilesWithTelegram } = require('./services/publishingStore');
+const { readState, writeState, createId, upsertProfile, getProfile, createTelegramLinkCode, unlinkTelegramChat, updateQueueItem, saveQueueItem, deleteQueueItems, deleteSchedule, listProfilesWithTelegram } = require('./services/publishingStore');
 const { createScheduleAndQueue, publishQueueItem, publishDueQueueItems, startScheduler } = require('./services/schedulerService');
 const telegramService = require('./services/telegramService');
 const playbookService = require('./services/playbookService');
@@ -489,6 +489,76 @@ app.post('/publishing/queue/:id/publish', async (req, res) => {
         res.json({ success: item.status === 'published', item });
     } catch (error) {
         res.status(500).json({ success: false, error: 'Failed to publish queue item', details: error.message });
+    }
+});
+
+// A post written by hand in the composer. It is scheduled like any other
+// queue item and published at its time, without a Telegram choice, because
+// the text is already final.
+app.post('/publishing/queue', async (req, res) => {
+    try {
+        const content = String(req.body?.content || '').trim();
+        const when = new Date(req.body?.scheduledFor);
+        if (!content) {
+            return res.status(400).json({ success: false, error: 'Write the post first.' });
+        }
+        if (content.length > 3000) {
+            return res.status(400).json({ success: false, error: 'Posts must be 3000 characters or less.' });
+        }
+        if (Number.isNaN(when.getTime())) {
+            return res.status(400).json({ success: false, error: 'Pick a valid date and time.' });
+        }
+        if (when.getTime() < Date.now() - 60 * 1000) {
+            return res.status(400).json({ success: false, error: 'That time has already passed.' });
+        }
+
+        const state = await readState(req.userContext);
+        const account = (state.accounts || []).find((entry) => entry.platform === 'linkedin');
+        if (!account) {
+            return res.status(400).json({ success: false, error: 'Connect a LinkedIn account first.' });
+        }
+
+        const item = await saveQueueItem({
+            id: createId('queue'),
+            userId: req.userContext.userId,
+            scheduleId: null,
+            accountId: account.id,
+            platform: 'linkedin',
+            status: 'scheduled',
+            scheduledFor: when.toISOString(),
+            createdAt: new Date().toISOString(),
+            content,
+            metadata: { source: 'manual', contentStatus: 'generated', linkMode: 'none' }
+        }, req.userContext);
+        res.status(201).json({ success: true, item });
+    } catch (error) {
+        res.status(500).json({ success: false, error: 'Failed to schedule the post' });
+    }
+});
+
+// Suggests a post draft for a topic the person types. The text is a starting
+// point: the person edits it before scheduling, and it is not checked against
+// any article.
+app.post('/publishing/suggest', async (req, res) => {
+    try {
+        const topic = String(req.body?.topic || '').trim();
+        if (topic.length < 4 || topic.length > 300) {
+            return res.status(400).json({ success: false, error: 'Describe the topic in 4 to 300 characters.' });
+        }
+        generator.setPlatform('linkedin');
+        const prompt = `Write one LinkedIn post for an audience of Indian builders, founders and freshers in AI and startups.
+Topic from the author: ${topic}
+
+Rules:
+- 600 to 1000 characters. Short one-line paragraphs.
+- Open with a specific, concrete hook. Use a number only if the author gave one.
+- Do not invent statistics, names, quotes or events. Where a fact is needed, write [add fact] instead.
+- End with one concrete takeaway. No hashtags in the body.
+- Return only the post text.`;
+        const text = await generator.generateContentWithAI(prompt);
+        res.json({ success: true, text: String(text || '').trim() });
+    } catch (error) {
+        res.status(500).json({ success: false, error: 'Could not write a suggestion right now. Try again in a minute.' });
     }
 });
 

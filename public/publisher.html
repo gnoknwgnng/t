@@ -1456,28 +1456,194 @@
     <link rel="icon" type="image/png" href="/logo.png">
     <meta name="theme-color" content="#0a0f1e">
     <link rel="stylesheet" href="/theme.css">
+    <style>
+        /* Scheduler layout: dark sidebar, channel header, calendar as the main area.
+           Scoped to the publishing page so other pages keep their look. */
+        body.page-publisher {
+            background: #0f1115;
+            color: #e8eaed;
+            min-height: 100vh;
+        }
+        body.page-publisher .bf-shell {
+            display: grid;
+            grid-template-columns: 232px minmax(0, 1fr);
+            min-height: 100vh;
+        }
+        body.page-publisher .bf-side {
+            background: #14161c;
+            border-right: 1px solid #262a33;
+            padding: 1.1rem 0.85rem;
+            position: sticky;
+            top: 0;
+            height: 100vh;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 0.35rem;
+        }
+        body.page-publisher .bf-brand {
+            display: flex;
+            align-items: center;
+            gap: 0.55rem;
+            color: #fff;
+            font-weight: 700;
+            text-decoration: none;
+            padding: 0.3rem 0.5rem 0.9rem;
+        }
+        body.page-publisher .bf-brand img { width: 26px; height: 26px; }
+        body.page-publisher button.bf-new { border: none; font: inherit; width: 100%; cursor: pointer; }
+        body.page-publisher .composer-row { display: flex; gap: 0.5rem; }
+        body.page-publisher .composer-row input { flex: 1; min-width: 0; }
+        @media (max-width: 560px) { body.page-publisher .composer-row { flex-direction: column; } }
+        body.page-publisher .bf-new {
+            display: block;
+            text-align: center;
+            background: #9be07a;
+            color: #0f1115;
+            font-weight: 700;
+            text-decoration: none;
+            padding: 0.6rem 0.8rem;
+            border-radius: 10px;
+            margin-bottom: 0.9rem;
+        }
+        body.page-publisher .bf-nav { display: grid; gap: 0.1rem; }
+        body.page-publisher .bf-nav a,
+        body.page-publisher .bf-channel-item {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.55rem 0.7rem;
+            border-radius: 8px;
+            color: #c3c9d4;
+            text-decoration: none;
+            font-size: 0.92rem;
+        }
+        body.page-publisher .bf-nav a:hover { background: #1d2028; color: #fff; }
+        body.page-publisher .bf-nav a[aria-current="page"] { background: #1d2028; color: #fff; font-weight: 600; }
+        body.page-publisher .bf-side-label {
+            margin-top: 1.1rem;
+            padding: 0 0.7rem 0.3rem;
+            font-size: 0.72rem;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: #6f7787;
+        }
+        body.page-publisher .bf-dot {
+            width: 8px; height: 8px; border-radius: 50%; background: #9be07a; display: inline-block;
+        }
+        body.page-publisher .bf-main { min-width: 0; }
+        body.page-publisher .bf-main .container {
+            max-width: none;
+            padding: 1.4rem 2rem 3rem;
+        }
+        body.page-publisher .bf-channel {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 1rem;
+            flex-wrap: wrap;
+            padding-bottom: 1.1rem;
+            margin-bottom: 1.2rem;
+            border-bottom: 1px solid #262a33;
+        }
+        body.page-publisher .bf-channel-id { display: flex; align-items: center; gap: 0.8rem; }
+        body.page-publisher .bf-channel h1 { font-size: 1.45rem; margin: 0 0 0.15rem; }
+        body.page-publisher .bf-channel p { color: #9aa3b2; font-size: 0.88rem; margin: 0; }
+        body.page-publisher .bf-avatar {
+            width: 40px; height: 40px; border-radius: 10px; background: #0a66c2;
+            display: grid; place-items: center; font-weight: 700; color: #fff;
+        }
+        body.page-publisher .bf-main .card {
+            background: #181b22;
+            border: 1px solid #262a33;
+            border-radius: 12px;
+            backdrop-filter: none;
+        }
+        body.page-publisher .bf-main .hero-action {
+            background: #9be07a;
+            color: #0f1115;
+            font-weight: 700;
+            border-radius: 10px;
+        }
+        body.page-publisher .bf-toolbar {
+            display: flex; justify-content: space-between; align-items: center;
+            gap: 0.8rem; flex-wrap: wrap; margin: 0.6rem 0 0.9rem;
+            border-bottom: 1px solid #262a33; padding-bottom: 0.6rem;
+        }
+        body.page-publisher .bf-tabs { display: flex; gap: 0.2rem; flex-wrap: wrap; }
+        body.page-publisher .bf-tab {
+            background: none; border: none; color: #9aa3b2; font: inherit; font-size: 0.9rem;
+            padding: 0.5rem 0.75rem; border-radius: 8px; cursor: pointer;
+        }
+        body.page-publisher .bf-tab[aria-selected="true"] { color: #fff; background: #1d2028; font-weight: 600; }
+        body.page-publisher .bf-count {
+            display: inline-block; min-width: 1.4rem; padding: 0 0.35rem; margin-left: 0.25rem;
+            border-radius: 999px; background: #262a33; color: #c3c9d4; font-size: 0.75rem; text-align: center;
+        }
+        body.page-publisher .bf-right { display: flex; align-items: center; gap: 0.7rem; flex-wrap: wrap; }
+        body.page-publisher .bf-tz { color: #7d8594; font-size: 0.8rem; }
+        body.page-publisher .bf-view { display: inline-flex; border: 1px solid #2c313c; border-radius: 8px; overflow: hidden; }
+        body.page-publisher .bf-view button {
+            background: none; border: none; color: #9aa3b2; font: inherit; font-size: 0.85rem; padding: 0.4rem 0.8rem; cursor: pointer;
+        }
+        body.page-publisher .bf-view button[aria-pressed="true"] { background: #262a33; color: #fff; }
+        body.page-publisher #queueList.is-list { display: flex; flex-direction: column; gap: 0.4rem; }
+        body.page-publisher .bf-row {
+            display: grid; grid-template-columns: 9.5rem auto 1fr; gap: 0.8rem; align-items: center;
+            text-align: left; background: #1b1e26; border: 1px solid #262a33; border-radius: 10px;
+            padding: 0.7rem 0.9rem; color: #e8eaed; font: inherit; cursor: pointer; width: 100%;
+        }
+        body.page-publisher .bf-row:hover { border-color: #3a404d; }
+        body.page-publisher .bf-row-when { color: #9aa3b2; font-size: 0.85rem; }
+        body.page-publisher .bf-row-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #c3c9d4; font-size: 0.88rem; }
+        body.page-publisher .bf-row-status { color: #7d8594; font-size: 0.8rem; }
+        body.page-publisher .bf-empty { color: #7d8594; padding: 1.5rem 0; text-align: center; }
+        @media (max-width: 860px) {
+            body.page-publisher .bf-row { grid-template-columns: 1fr; gap: 0.3rem; }
+            body.page-publisher .bf-shell { grid-template-columns: 1fr; }
+            body.page-publisher .bf-side {
+                position: static; height: auto; flex-direction: row; flex-wrap: wrap;
+                align-items: center; border-right: none; border-bottom: 1px solid #262a33;
+                padding: 0.7rem 1rem;
+            }
+            body.page-publisher .bf-brand { padding: 0 0.5rem 0 0; }
+            body.page-publisher .bf-new { margin: 0; }
+            body.page-publisher .bf-nav { display: flex; flex-wrap: wrap; gap: 0.2rem; }
+            body.page-publisher .bf-side-label, body.page-publisher .bf-channel-item { display: none; }
+            body.page-publisher .bf-main .container { padding: 1rem; }
+        }
+    </style>
 
 </head>
 <body class="page-publisher">
-    <header class="site-header">
-        <div class="site-header-inner">
-            <a class="brand" href="/index.html?skipIntro=1">
-                <img src="/logo.png" alt="">
-                <span>PostCraft AI</span>
-            </a>
-            <nav class="site-nav" aria-label="Main">
-                <a href="/index.html?skipIntro=1">Home</a>
-                <a href="/generator.html?platform=linkedin">Generator</a>
-                <a href="/publisher.html" aria-current="page">Publishing Hub</a>
-            </nav>
-        </div>
-    </header>
+    <div class="bf-shell">
+    <!-- Left sidebar, in the style of a social scheduler: create, navigate, channels. -->
+    <aside class="bf-side" aria-label="Main">
+        <a class="bf-brand" href="/index.html?skipIntro=1">
+            <img src="/logo.png" alt="">
+            <span>PostCraft AI</span>
+        </a>
+        <button type="button" class="bf-new" onclick="openComposer()">+ Create post</button>
+        <nav class="bf-nav">
+            <a href="/index.html?skipIntro=1">Home</a>
+            <a href="/generator.html?platform=linkedin">Create</a>
+            <a href="/publisher.html" aria-current="page">Publish</a>
+            <a href="#insights">Insights</a>
+            <a href="#connections">Connections</a>
+        </nav>
+        <div class="bf-side-label">Channels</div>
+        <div class="bf-channel-item"><span class="bf-dot" aria-hidden="true"></span> LinkedIn</div>
+    </aside>
 
+    <main class="bf-main">
     <div class="container">
-        <section class="hero">
-            <div>
-                <h1>Publishing Hub</h1>
-                <p>Review every post on the calendar before it goes out to LinkedIn.</p>
+        <section class="bf-channel">
+            <div class="bf-channel-id">
+                <span class="bf-avatar" aria-hidden="true">in</span>
+                <div>
+                    <h1>Publish</h1>
+                    <p>LinkedIn · review every post on the calendar before it goes out</p>
+                </div>
             </div>
             <button type="button" class="hero-action with-ico" id="newScheduleBtn">
                 <span class="ico ico-calendar" aria-hidden="true"></span> New schedule
@@ -1498,6 +1664,23 @@
                         <button type="button" class="cal-today-btn" id="calToday">Today</button>
                     </div>
                 </div>
+                <!-- Tabs and view switch, in the style of a scheduler: Queue, Drafts,
+                     Approvals (waiting on Telegram) and Sent, plus List or Calendar. -->
+                <div class="bf-toolbar">
+                    <div class="bf-tabs" role="tablist" aria-label="Post status">
+                        <button type="button" class="bf-tab" role="tab" data-tab="queue" aria-selected="true" onclick="setTab('queue')">Queue <span class="bf-count" id="tabCountQueue">0</span></button>
+                        <button type="button" class="bf-tab" role="tab" data-tab="drafts" aria-selected="false" onclick="setTab('drafts')" title="Unscheduled drafts. PostCraft creates posts on a schedule, so this is empty for now.">Drafts <span class="bf-count" id="tabCountDrafts">0</span></button>
+                        <button type="button" class="bf-tab" role="tab" data-tab="approvals" aria-selected="false" onclick="setTab('approvals')">Approvals <span class="bf-count" id="tabCountApprovals">0</span></button>
+                        <button type="button" class="bf-tab" role="tab" data-tab="sent" aria-selected="false" onclick="setTab('sent')">Sent <span class="bf-count" id="tabCountSent">0</span></button>
+                    </div>
+                    <div class="bf-right">
+                        <span class="bf-tz" id="bfTz"></span>
+                        <div class="bf-view" role="group" aria-label="View">
+                            <button type="button" data-view="list" aria-pressed="false" onclick="setView('list')">List</button>
+                            <button type="button" data-view="calendar" aria-pressed="true" onclick="setView('calendar')">Calendar</button>
+                        </div>
+                    </div>
+                </div>
                 <!-- Month totals; the coloured bar on each tile doubles as the
                      legend for the calendar below. -->
                 <div class="cal-stats" id="calStats"></div>
@@ -1512,7 +1695,7 @@
                 <div id="upNextList" class="upnext"></div>
             </section>
 
-            <section class="card">
+            <section class="card" id="connections">
                 <h2>Connections</h2>
                 <p>Your session, the LinkedIn account posts are published to, and Telegram for approvals.</p>
 
@@ -1580,7 +1763,7 @@
 
             <!-- What the Research Playbook currently says, and how my own
                  posts are doing against it. -->
-            <section class="card">
+            <section class="card" id="insights">
                 <div class="list-item-head">
                     <h2>What's working</h2>
                     <button type="button" class="queue-btn" id="playbookRefreshBtn">Research now</button>
@@ -1589,6 +1772,35 @@
                 <div id="performanceList" class="perf"></div>
             </section>
             </div>
+        </div>
+    </div>
+    </main>
+    </div>
+
+    <!-- New post composer: write or get an AI suggestion, then schedule it. -->
+    <div class="modal-overlay" id="composerModal" role="dialog" aria-modal="true" aria-labelledby="composerTitle">
+        <div class="modal-card schedule-modal">
+            <div class="modal-head">
+                <h3 id="composerTitle">New post</h3>
+                <button class="modal-close" type="button" onclick="closeComposer()" aria-label="Close">×</button>
+            </div>
+            <form id="composerForm" onsubmit="submitComposer(event)">
+                <label>Topic for an AI suggestion
+                    <div class="composer-row">
+                        <input type="text" id="composerTopic" maxlength="300" placeholder="e.g. why Indian AI startups should price for outcomes">
+                        <button type="button" class="secondary" id="composerSuggest" onclick="suggestWithAI()">Suggest with AI</button>
+                    </div>
+                </label>
+                <label>Post text
+                    <textarea id="composerContent" rows="10" maxlength="3000" oninput="updateComposerCount()" placeholder="Write the post, or get a suggestion above."></textarea>
+                    <div class="form-hint" id="composerCount">0 / 3000</div>
+                </label>
+                <label>Publish at
+                    <input type="datetime-local" id="composerWhen" required>
+                </label>
+                <div class="form-hint" id="composerMessage" aria-live="polite"></div>
+                <button type="submit" id="composerSubmit">Schedule post</button>
+            </form>
         </div>
     </div>
 
@@ -2572,14 +2784,90 @@
             }).join('');
         }
 
+        // Which posts each tab shows. PostCraft has no unscheduled drafts yet,
+        // so Drafts is empty by design.
+        const TAB_MATCH = {
+            queue: (item) => queueStatusClass(item.status) === 'st-scheduled',
+            drafts: () => false,
+            approvals: (item) => queueStatusClass(item.status) === 'st-pending',
+            sent: (item) => queueStatusClass(item.status) === 'st-published'
+        };
+        let activeTab = 'queue';
+        let viewMode = 'calendar';
+
+        function visibleQueue() {
+            const match = TAB_MATCH[activeTab] || (() => true);
+            return currentQueue.filter(match);
+        }
+
+        function updateTabCounts() {
+            Object.keys(TAB_MATCH).forEach((key) => {
+                const el = document.getElementById(`tabCount${key.charAt(0).toUpperCase()}${key.slice(1)}`);
+                if (el) el.textContent = currentQueue.filter(TAB_MATCH[key]).length;
+            });
+            const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+            const tzEl = document.getElementById('bfTz');
+            if (tzEl && tz) tzEl.textContent = `Times in ${tz}`;
+        }
+
+        function setTab(tab) {
+            activeTab = tab;
+            document.querySelectorAll('.bf-tab').forEach((button) => {
+                button.setAttribute('aria-selected', String(button.dataset.tab === tab));
+            });
+            renderQueueCalendar();
+        }
+
+        function setView(mode) {
+            viewMode = mode;
+            document.querySelectorAll('.bf-view button').forEach((button) => {
+                button.setAttribute('aria-pressed', String(button.dataset.view === mode));
+            });
+            renderQueueCalendar();
+        }
+
+        // List view: the active tab's posts, soonest first, one row each.
+        function renderQueueList() {
+            const container = document.getElementById('queueList');
+            container.classList.add('is-list');
+            const items = visibleQueue();
+            if (!items.length) {
+                container.innerHTML = '<div class="bf-empty">Nothing in this tab yet.</div>';
+                return;
+            }
+            container.innerHTML = items.map((item) => {
+                const date = new Date(item.scheduledFor);
+                const when = Number.isNaN(date.getTime())
+                    ? ''
+                    : `${date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatQueueTime(date)}`;
+                const status = queueStatusClass(item.status);
+                const text = String(item.content || '').replace(/\s+/g, ' ').trim()
+                    || 'Waiting for your choice on Telegram';
+                return `
+                <button type="button" class="bf-row" data-key="${escapeHtml(queueItemDayKey(item))}" onclick="openQueueDay(this.dataset.key)">
+                    <span class="bf-row-when">${escapeHtml(when)}</span>
+                    <span class="cal-chip ${status}"><span class="cal-chip-type">${escapeHtml(formatQueueType(item))}</span></span>
+                    <span class="bf-row-text">${escapeHtml(text.slice(0, 160))}</span>
+                </button>`;
+            }).join('');
+        }
+
         function renderQueueCalendar() {
             const container = document.getElementById('queueList');
+            if (viewMode === 'list') {
+                calMonthLabel.textContent = 'All posts';
+                calSummary.textContent = '';
+                renderMonthStats(currentQueue);
+                renderQueueList();
+                return;
+            }
+            container.classList.remove('is-list');
             const year = calendarMonth.getFullYear();
             const month = calendarMonth.getMonth();
             const todayKey = toDayKey(new Date());
 
             const itemsByDay = {};
-            currentQueue.forEach((item) => {
+            visibleQueue().forEach((item) => {
                 const key = queueItemDayKey(item);
                 if (!key) return;
                 if (!itemsByDay[key]) itemsByDay[key] = [];
@@ -2682,6 +2970,93 @@
         // ---- New schedule pop-up --------------------------------------------
         const scheduleModal = document.getElementById('scheduleModal');
 
+        function openComposer() {
+            if (!isSignedIn) {
+                notifyError('Sign in before writing a post.');
+                return;
+            }
+            const when = new Date(Date.now() + 60 * 60 * 1000);
+            when.setMinutes(0, 0, 0);
+            document.getElementById('composerWhen').value = toLocalInputValue(when);
+            document.getElementById('composerMessage').textContent = '';
+            updateComposerCount();
+            document.getElementById('composerModal').style.display = 'flex';
+            document.getElementById('composerTopic').focus();
+        }
+
+        function closeComposer() {
+            document.getElementById('composerModal').style.display = 'none';
+        }
+
+        function updateComposerCount() {
+            const length = document.getElementById('composerContent').value.length;
+            document.getElementById('composerCount').textContent = `${length} / 3000`;
+        }
+
+        // Asks the server for a draft on the typed topic. The text lands in the
+        // box so the person can edit it; nothing is scheduled by this step.
+        async function suggestWithAI() {
+            const topic = document.getElementById('composerTopic').value.trim();
+            const message = document.getElementById('composerMessage');
+            const button = document.getElementById('composerSuggest');
+            if (topic.length < 4) {
+                message.textContent = 'Describe a topic first (4 characters or more).';
+                return;
+            }
+            await PostCraftUI.withBusy(button, 'Writing…', async () => {
+                message.textContent = '';
+                try {
+                    const response = await fetch('/publishing/suggest', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ topic })
+                    });
+                    const data = await response.json().catch(() => ({}));
+                    if (!response.ok || !data.success) {
+                        throw new Error(data.error || 'Could not write a suggestion.');
+                    }
+                    document.getElementById('composerContent').value = data.text;
+                    updateComposerCount();
+                    message.textContent = 'Suggestion added. Edit it before you schedule.';
+                } catch (error) {
+                    message.textContent = error.message;
+                }
+            });
+        }
+
+        async function submitComposer(event) {
+            event.preventDefault();
+            const content = document.getElementById('composerContent').value.trim();
+            const when = new Date(document.getElementById('composerWhen').value);
+            const message = document.getElementById('composerMessage');
+            if (!content) {
+                message.textContent = 'Write the post first.';
+                return;
+            }
+            if (Number.isNaN(when.getTime())) {
+                message.textContent = 'Choose a valid date and time.';
+                return;
+            }
+            await PostCraftUI.withBusy(document.getElementById('composerSubmit'), 'Scheduling…', async () => {
+                try {
+                    const response = await fetch('/publishing/queue', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ content, scheduledFor: when.toISOString() })
+                    });
+                    const data = await response.json().catch(() => ({}));
+                    if (!response.ok || !data.success) {
+                        throw new Error(data.error || 'Could not schedule the post.');
+                    }
+                    closeComposer();
+                    notifySuccess('Post scheduled.');
+                    await refreshOverview();
+                } catch (error) {
+                    message.textContent = error.message;
+                }
+            });
+        }
+
         function openScheduleModal() {
             if (!isSignedIn) {
                 notifyError('Sign in before creating a schedule.');
@@ -2732,6 +3107,7 @@
             if (!calendarMonth || !calendarMonthPinned) {
                 calendarMonth = pickCalendarMonth(currentQueue);
             }
+            updateTabCounts();
             renderQueueCalendar();
             renderUpNext();
             renderQueueDay();
