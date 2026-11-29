@@ -564,13 +564,120 @@ async function ensureManualSchedule(state, account, context) {
     return { id };
 }
 
+// ---- Channel settings: posting times, time zone, posting goal -----------
+// Like a scheduler's "posting schedule": times for each weekday that the
+// Queue fills in order. Stored on the hidden manual schedule (one per
+// LinkedIn account) so no database change is needed.
+const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
+const DEFAULT_CHANNEL_SETTINGS = {
+    timeZone: 'Asia/Kolkata',
+    goal: null,
+    // Tuesday to Thursday mornings: what the playbook recommends by default.
+    slots: { 0: [], 1: [], 2: ['09:00'], 3: ['09:00'], 4: ['09:00'], 5: [], 6: [] },
+    daysOff: []
+};
+
+function isValidTimeZone(value) {
+    try {
+        new Intl.DateTimeFormat('en-US', { timeZone: value });
+        return true;
+    } catch (error) {
+        return false;
+    }
+}
+
+// Returns { settings } or { error }.
+function cleanChannelSettings(input = {}) {
+    const timeZone = String(input.timeZone || DEFAULT_CHANNEL_SETTINGS.timeZone).trim();
+    if (!isValidTimeZone(timeZone)) {
+        return { error: 'Unknown time zone.' };
+    }
+    let goal = input.goal;
+    if (goal === '' || goal === undefined || goal === null) {
+        goal = null;
+    } else {
+        goal = Number(goal);
+        if (!Number.isInteger(goal) || goal < 1 || goal > 50) {
+            return { error: 'The posting goal must be between 1 and 50 posts a week.' };
+        }
+    }
+    const slots = {};
+    for (const day of WEEKDAYS) {
+        const times = Array.isArray(input.slots?.[day]) ? input.slots[day] : [];
+        const clean = [...new Set(times.map((time) => String(time).trim()))];
+        if (clean.some((time) => !/^([01]\d|2[0-3]):[0-5]\d$/.test(time))) {
+            return { error: 'Posting times must look like 09:30.' };
+        }
+        if (clean.length > 24) {
+            return { error: 'At most 24 posting times a day.' };
+        }
+        slots[day] = clean.sort();
+    }
+    const daysOff = [...new Set((Array.isArray(input.daysOff) ? input.daysOff : []).map(Number))]
+        .filter((day) => WEEKDAYS.includes(day));
+    return { settings: { timeZone, goal, slots, daysOff } };
+}
+
+function readChannelSettings(state, account) {
+    const holder = (state.schedules || []).find((entry) => entry.id === `schedule_manual_${account.id}`);
+    const stored = (holder?.categories || []).find((entry) => entry && entry.kind === 'channel-settings');
+    if (!stored) {
+        return { ...DEFAULT_CHANNEL_SETTINGS, slots: { ...DEFAULT_CHANNEL_SETTINGS.slots } };
+    }
+    return cleanChannelSettings(stored).settings || DEFAULT_CHANNEL_SETTINGS;
+}
+
+app.get('/publishing/settings', async (req, res) => {
+    try {
+        const state = await readState(req.userContext);
+        const account = (state.accounts || []).find((entry) => entry.platform === 'linkedin');
+        if (!account) {
+            return res.json({ success: true, settings: DEFAULT_CHANNEL_SETTINGS, saved: false });
+        }
+        res.json({ success: true, settings: readChannelSettings(state, account), saved: true });
+    } catch (error) {
+        res.status(500).json({ success: false, error: 'Could not load the posting schedule.' });
+    }
+});
+
+app.put('/publishing/settings', async (req, res) => {
+    try {
+        const { settings, error } = cleanChannelSettings(req.body || {});
+        if (error) {
+            return res.status(400).json({ success: false, error });
+        }
+        const state = await readState(req.userContext);
+        const account = (state.accounts || []).find((entry) => entry.platform === 'linkedin');
+        if (!account) {
+            return res.status(400).json({ success: false, error: 'Connect a LinkedIn account first.' });
+        }
+        await ensureManualSchedule(state, account, req.userContext);
+        const fresh = await readState(req.userContext);
+        const holder = fresh.schedules.find((entry) => entry.id === `schedule_manual_${account.id}`);
+        await saveSchedule({ ...holder, categories: [{ kind: 'channel-settings', ...settings }] }, req.userContext);
+        res.json({ success: true, settings });
+    } catch (error) {
+        res.status(500).json({ success: false, error: 'Could not save the posting schedule.' });
+    }
+});
+
+// Tags typed in the composer: up to 10 short labels.
+function cleanTags(input) {
+    if (!Array.isArray(input)) {
+        return [];
+    }
+    return [...new Set(input.map((tag) => String(tag).trim().replace(/^#/, '').slice(0, 30)).filter(Boolean))].slice(0, 10);
+}
+
 // A post written by hand in the composer. It is scheduled like any other
 // queue item and published at its time, without a Telegram choice, because
 // the text is already final.
 app.post('/publishing/queue', async (req, res) => {
     try {
         const content = String(req.body?.content || '').trim();
-        const when = new Date(req.body?.scheduledFor);
+        // A draft has no time yet; it is kept until scheduled or deleted.
+        const isDraft = req.body?.draft === true;
+        const when = isDraft ? new Date() : new Date(req.body?.scheduledFor);
         if (!content) {
             return res.status(400).json({ success: false, error: 'Write the post first.' });
         }
@@ -580,7 +687,7 @@ app.post('/publishing/queue', async (req, res) => {
         if (Number.isNaN(when.getTime())) {
             return res.status(400).json({ success: false, error: 'Pick a valid date and time.' });
         }
-        if (when.getTime() < Date.now() - 60 * 1000) {
+        if (!isDraft && when.getTime() < Date.now() - 60 * 1000) {
             return res.status(400).json({ success: false, error: 'That time has already passed.' });
         }
         const { image, error: imageError } = parseComposerImage(req.body?.image);
@@ -601,11 +708,20 @@ app.post('/publishing/queue', async (req, res) => {
             scheduleId: holder.id,
             accountId: account.id,
             platform: 'linkedin',
-            status: 'scheduled',
+            // The database only knows a fixed set of statuses, so a draft is
+            // stored as "failed" with isDraft set; nothing ever publishes it.
+            status: isDraft ? 'failed' : 'scheduled',
             scheduledFor: when.toISOString(),
             createdAt: new Date().toISOString(),
             content,
-            metadata: { source: 'manual', contentStatus: 'generated', linkMode: 'none', ...(image ? { image } : {}) }
+            metadata: {
+                source: 'manual',
+                contentStatus: 'generated',
+                linkMode: 'none',
+                tags: cleanTags(req.body?.tags),
+                ...(isDraft ? { isDraft: true } : {}),
+                ...(image ? { image } : {})
+            }
         }, req.userContext);
         res.status(201).json({ success: true, item: withoutImageData(item) });
     } catch (error) {
@@ -694,12 +810,13 @@ app.get('/publishing/feeds', async (req, res) => {
 
 app.patch('/publishing/queue/:id', async (req, res) => {
     try {
-        const { content, scheduledFor, metrics } = req.body || {};
+        const { content, scheduledFor, metrics, tags } = req.body || {};
         const hasContent = typeof content === 'string' && content.trim().length > 0;
         const hasDate = Boolean(scheduledFor);
         const hasMetrics = metrics && typeof metrics === 'object';
+        const hasTags = Array.isArray(tags);
 
-        if (!hasContent && !hasDate && !hasMetrics) {
+        if (!hasContent && !hasDate && !hasMetrics && !hasTags) {
             return res.status(400).json({ success: false, error: 'content, scheduledFor or metrics is required' });
         }
 
@@ -725,12 +842,21 @@ app.patch('/publishing/queue/:id', async (req, res) => {
                 return res.status(400).json({ success: false, error: 'scheduledFor is not a valid date' });
             }
             patch.scheduledFor = when.toISOString();
-            // Moving a failed or waiting post puts it back in line.
+            // Moving a failed or waiting post, or giving a draft a time, puts it
+            // in line.
             if (item.status === 'failed' || item.status === 'pending_confirmation') {
                 patch.status = 'scheduled';
                 patch.error = null;
                 patch.errorStatus = null;
             }
+            if (item.metadata?.isDraft) {
+                const { isDraft, ...rest } = patch.metadata || item.metadata || {};
+                patch.metadata = rest;
+            }
+        }
+
+        if (hasTags) {
+            patch.metadata = { ...(patch.metadata || item.metadata || {}), tags: cleanTags(tags) };
         }
 
         // Results typed in from LinkedIn analytics. Blank means "not known".

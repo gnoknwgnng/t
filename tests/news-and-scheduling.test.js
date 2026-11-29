@@ -367,6 +367,50 @@ const HOUR = 3600000;
             assert.strictEqual(stranger.status, 404, 'another user could load the image');
         });
 
+        await runTest('posting times: defaults, saving, and bad input refused', async () => {
+            const first = await call('GET', '/publishing/settings', { cookie: alice });
+            assert.strictEqual(first.status, 200);
+            assert.strictEqual(first.json.settings.timeZone, 'Asia/Kolkata');
+            assert.deepStrictEqual(first.json.settings.slots[2], ['09:00']);
+
+            const bad = await call('PUT', '/publishing/settings', { cookie: alice, body: { timeZone: 'Mars/Base', slots: {} } });
+            assert.strictEqual(bad.status, 400);
+            const badTime = await call('PUT', '/publishing/settings', { cookie: alice, body: { timeZone: 'Asia/Kolkata', slots: { 1: ['25:00'] } } });
+            assert.strictEqual(badTime.status, 400);
+
+            const saved = await call('PUT', '/publishing/settings', {
+                cookie: alice,
+                body: { timeZone: 'Europe/London', goal: 4, slots: { 1: ['18:30', '08:15', '08:15'], 3: ['12:00'] }, daysOff: [3] }
+            });
+            assert.strictEqual(saved.status, 200, JSON.stringify(saved.json));
+            const again = await call('GET', '/publishing/settings', { cookie: alice });
+            assert.strictEqual(again.json.settings.timeZone, 'Europe/London');
+            assert.strictEqual(again.json.settings.goal, 4);
+            assert.deepStrictEqual(again.json.settings.slots[1], ['08:15', '18:30'], 'times are de-duplicated and sorted');
+            assert.deepStrictEqual(again.json.settings.daysOff, [3]);
+        });
+
+        await runTest('drafts: saved without a time, never published, and scheduled later', async () => {
+            const draft = await call('POST', '/publishing/queue', { cookie: alice, body: { content: 'A draft idea', draft: true, tags: ['#AI', 'AI', 'startups'] } });
+            assert.strictEqual(draft.status, 201, JSON.stringify(draft.json));
+            assert.strictEqual(draft.json.item.metadata.isDraft, true);
+            assert.deepStrictEqual(draft.json.item.metadata.tags, ['AI', 'startups']);
+            assert.notStrictEqual(draft.json.item.status, 'scheduled', 'a draft must never be in line to publish');
+
+            const later = new Date(Date.now() + 5 * HOUR).toISOString();
+            const scheduled = await call('PATCH', '/publishing/queue/' + draft.json.item.id, { cookie: alice, body: { scheduledFor: later } });
+            assert.strictEqual(scheduled.status, 200);
+            const overview = await call('GET', '/publishing/overview', { cookie: alice });
+            const item = overview.json.queue.find((entry) => entry.id === draft.json.item.id);
+            assert.strictEqual(item.status, 'scheduled');
+            assert.strictEqual(item.metadata.isDraft, undefined);
+            assert.deepStrictEqual(item.metadata.tags, ['AI', 'startups'], 'tags survive scheduling');
+
+            const retagged = await call('PATCH', '/publishing/queue/' + item.id, { cookie: alice, body: { tags: ['growth'] } });
+            assert.strictEqual(retagged.status, 200);
+            assert.deepStrictEqual(retagged.json.item.metadata.tags, ['growth']);
+        });
+
         await runTest('LinkedIn: a post with an image uploads it first and attaches it; text posts are unchanged', async () => {
             const axios = require('axios');
             const { publishToPlatform } = require('../services/platformPublishers');

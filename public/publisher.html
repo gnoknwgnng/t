@@ -1504,6 +1504,147 @@
             padding: 0.5rem 0.9rem; font: inherit; font-size: 0.88rem; font-weight: 600; cursor: pointer;
         }
         body.page-publisher .bf-empty-btn.primary { background: #9be07a; color: #0f1115; border-color: #9be07a; }
+
+        /* ---- Buffer-style Publish (see /publish-buffer.js) ---------------- */
+        body.page-publisher .pb-range.is-hidden { display: none; }
+        body.page-publisher .pb-link {
+            background: none; border: none; color: #9aa3b2; font: inherit; font-size: 0.85rem; cursor: pointer; padding: 0;
+        }
+        body.page-publisher .pb-link:hover { color: #fff; text-decoration: underline; }
+        body.page-publisher .pb-select {
+            background: #1d2028; color: #e8eaed; border: 1px solid #2c313c; border-radius: 8px;
+            padding: 0.35rem 0.5rem; font: inherit; font-size: 0.85rem; width: auto;
+        }
+        body.page-publisher .pb-btn {
+            display: inline-flex; align-items: center; gap: 0.3rem; background: #1d2028; color: #e8eaed;
+            border: 1px solid #333946; border-radius: 8px; padding: 0.35rem 0.7rem; font: inherit;
+            font-size: 0.82rem; font-weight: 600; cursor: pointer; text-decoration: none; width: auto;
+        }
+        body.page-publisher .pb-btn:hover { border-color: #4a5160; }
+        body.page-publisher .pb-btn.primary { background: #9be07a; color: #0f1115; border-color: #9be07a; }
+        body.page-publisher .pb-btn.danger { color: #ef6b6b; border-color: rgba(239, 107, 107, 0.4); }
+        body.page-publisher .pb-menu { position: relative; }
+        body.page-publisher .pb-menu-list {
+            position: absolute; right: 0; top: calc(100% + 4px); z-index: 50; min-width: 190px;
+            background: #1d2028; border: 1px solid #333946; border-radius: 10px; padding: 0.3rem;
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+        }
+        body.page-publisher .pb-menu-list[hidden] { display: none; }
+        body.page-publisher .pb-menu-list button, body.page-publisher .pb-menu-list a {
+            display: block; width: 100%; text-align: left; background: none; border: none; color: #e8eaed;
+            font: inherit; font-size: 0.85rem; padding: 0.5rem 0.7rem; border-radius: 6px; cursor: pointer; text-decoration: none;
+        }
+        body.page-publisher .pb-menu-list button:hover, body.page-publisher .pb-menu-list a:hover { background: #262a33; }
+        body.page-publisher .pb-muted { color: #7d8594; font-size: 0.85rem; }
+        body.page-publisher .pb-spacer { flex: 1; }
+
+        body.page-publisher .pb-day { margin-bottom: 1.2rem; }
+        body.page-publisher .pb-day-head { font-size: 1rem; font-weight: 400; color: #9aa3b2; margin: 0.4rem 0 0.6rem 6.5rem; }
+        body.page-publisher .pb-day-head b { color: #fff; font-weight: 700; }
+        body.page-publisher .pb-row { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 0.5rem; margin-bottom: 0.55rem; align-items: start; }
+        body.page-publisher .pb-time { color: #e8eaed; font-weight: 600; font-size: 0.9rem; padding-top: 0.75rem; }
+        body.page-publisher .pb-time small { display: block; color: #7d8594; font-weight: 400; font-size: 0.75rem; }
+        body.page-publisher .pb-slot {
+            display: flex; align-items: center; gap: 0.5rem; width: 100%; text-align: left;
+            background: #1b1e26; border: 1px solid #262a33; border-radius: 10px; padding: 0.85rem 1rem;
+            color: #e8eaed; font: inherit; font-weight: 600; cursor: pointer;
+        }
+        body.page-publisher .pb-slot:hover { border-color: #3a404d; background: #1f232c; }
+        body.page-publisher .pb-avatar {
+            width: 28px; height: 28px; border-radius: 7px; background: #0a66c2; color: #fff;
+            display: inline-grid; place-items: center; font-weight: 700; font-size: 0.8rem; flex: none;
+            white-space: nowrap; line-height: 1; letter-spacing: 0; overflow: hidden;
+        }
+        body.page-publisher .pb-avatar.small { width: 20px; height: 20px; font-size: 0.65rem; border-radius: 5px; }
+        body.page-publisher .pb-card { background: #1b1e26; border: 1px solid #262a33; border-radius: 12px; padding: 0.9rem 1rem; min-width: 0; }
+        body.page-publisher .pb-card-head { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.6rem; }
+        body.page-publisher .pb-author { font-weight: 700; }
+        body.page-publisher .pb-type { color: #7d8594; font-size: 0.8rem; }
+        body.page-publisher .pb-chip { padding: 0.1rem 0.5rem; border-radius: 999px; background: #262a33; color: #c3c9d4; font-size: 0.72rem; font-weight: 600; }
+        body.page-publisher .pb-chip.good { background: rgba(155, 224, 122, 0.15); color: #9be07a; }
+        body.page-publisher .pb-chip.warn { background: rgba(242, 193, 78, 0.15); color: #f2c14e; }
+        body.page-publisher .pb-chip.bad { background: rgba(239, 107, 107, 0.15); color: #ef6b6b; }
+        body.page-publisher .pb-text { color: #e8eaed; font-size: 0.92rem; line-height: 1.5; overflow-wrap: anywhere; }
+        body.page-publisher .pb-text[data-clamp] { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+        body.page-publisher .pb-more { background: none; border: none; color: #9aa3b2; padding: 0.2rem 0; font: inherit; font-size: 0.85rem; cursor: pointer; width: auto; }
+        body.page-publisher .pb-image { display: block; max-width: 100%; max-height: 320px; border-radius: 10px; margin-top: 0.7rem; object-fit: contain; }
+        body.page-publisher .pb-tags { display: flex; gap: 0.3rem; flex-wrap: wrap; margin-top: 0.6rem; }
+        body.page-publisher .pb-tag { font-size: 0.75rem; color: #9be07a; background: rgba(155, 224, 122, 0.1); padding: 0.1rem 0.45rem; border-radius: 6px; }
+        body.page-publisher .pb-error { margin-top: 0.6rem; color: #ef6b6b; font-size: 0.85rem; }
+        body.page-publisher .pb-card-foot { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.8rem; padding-top: 0.7rem; border-top: 1px solid #262a33; }
+        body.page-publisher .pb-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.5rem; margin-top: 0.8rem; padding-top: 0.7rem; border-top: 1px solid #262a33; }
+        body.page-publisher .pb-metric span { display: block; color: #7d8594; font-size: 0.75rem; }
+        body.page-publisher .pb-metric b { font-size: 0.95rem; }
+
+        body.page-publisher #queueList.is-week { display: block; }
+        body.page-publisher .pb-week {
+            display: grid; grid-template-columns: 3.2rem repeat(7, minmax(64px, 1fr));
+            max-height: 560px; overflow: auto; border: 1px solid #262a33; border-radius: 10px;
+        }
+        body.page-publisher .pb-week-corner, body.page-publisher .pb-week-day {
+            position: sticky; top: 0; z-index: 2; background: #181b22; border-bottom: 1px solid #262a33;
+            padding: 0.55rem 0.3rem; text-align: center; font-size: 0.82rem; font-weight: 600; color: #c3c9d4;
+        }
+        body.page-publisher .pb-week-day.today { color: #9be07a; }
+        body.page-publisher .pb-week-hour { color: #7d8594; font-size: 0.72rem; padding: 0.3rem; border-top: 1px solid #20242c; text-align: right; }
+        body.page-publisher .pb-week-cell { min-height: 44px; border-top: 1px solid #20242c; border-left: 1px solid #20242c; padding: 2px; display: grid; gap: 2px; align-content: start; }
+        body.page-publisher .pb-week-cell.is-future[data-new]:hover { background: #1d2028; cursor: pointer; }
+        body.page-publisher .pb-week-post, body.page-publisher .pb-week-slot {
+            display: block; width: 100%; text-align: left; border-radius: 6px; padding: 0.2rem 0.35rem;
+            font: inherit; font-size: 0.7rem; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+        body.page-publisher .pb-week-post { background: rgba(96, 165, 250, 0.18); border: 1px solid rgba(96, 165, 250, 0.4); color: #cfe0f5; }
+        body.page-publisher .pb-week-post.st-published { background: rgba(155, 224, 122, 0.15); border-color: rgba(155, 224, 122, 0.4); color: #c9f0b5; }
+        body.page-publisher .pb-week-post.st-pending { background: rgba(242, 193, 78, 0.15); border-color: rgba(242, 193, 78, 0.4); color: #f5dc9a; }
+        body.page-publisher .pb-week-post.st-failed { background: rgba(239, 107, 107, 0.15); border-color: rgba(239, 107, 107, 0.4); color: #f5b3b3; }
+        body.page-publisher .pb-week-slot { background: none; border: 1px dashed #3a404d; color: #9aa3b2; }
+
+        body.page-publisher .pb-settings-card { width: min(980px, calc(100vw - 2rem)); max-width: none; }
+        body.page-publisher .pb-set-row { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.9rem 0; border-bottom: 1px solid #262a33; flex-wrap: wrap; }
+        body.page-publisher .pb-set-row h4, body.page-publisher .pb-set-block h4 { margin: 0 0 0.2rem; font-size: 0.98rem; }
+        body.page-publisher .pb-set-row p, body.page-publisher .pb-set-block p { margin: 0; }
+        body.page-publisher .pb-set-row select { width: auto; max-width: 260px; }
+        body.page-publisher .pb-set-goal { display: flex; align-items: center; gap: 0.5rem; color: #9aa3b2; }
+        body.page-publisher .pb-set-goal input { width: 90px; }
+        body.page-publisher .pb-set-block { padding-top: 0.9rem; }
+        body.page-publisher .pb-set-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border: 1px solid #262a33; border-radius: 10px; margin: 0.8rem 0; overflow-x: auto; }
+        body.page-publisher .pb-set-col { padding: 0.6rem 0.4rem; border-left: 1px solid #262a33; text-align: center; min-width: 92px; }
+        body.page-publisher .pb-set-col:first-child { border-left: none; }
+        body.page-publisher .pb-set-col.is-off .pb-set-time { opacity: 0.4; }
+        body.page-publisher .pb-set-day { font-weight: 700; margin-bottom: 0.4rem; }
+        body.page-publisher .pb-switch { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.8rem; color: #c3c9d4; margin-bottom: 0.5rem; }
+        body.page-publisher .pb-switch input { width: auto; }
+        body.page-publisher .pb-set-time { display: flex; justify-content: center; align-items: center; gap: 0.25rem; font-size: 0.82rem; padding: 0.25rem 0; }
+        body.page-publisher .pb-set-time button { background: none; border: none; color: #7d8594; cursor: pointer; font-size: 1rem; padding: 0 0.2rem; width: auto; }
+        body.page-publisher .pb-set-time button:hover { color: #ef6b6b; }
+        body.page-publisher .pb-set-none { font-size: 0.75rem; }
+        body.page-publisher .pb-set-add { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; font-size: 0.88rem; }
+        body.page-publisher .pb-set-add select { width: auto; }
+        body.page-publisher .pb-set-message { color: #ef6b6b; min-height: 1.2rem; margin-top: 0.6rem; font-size: 0.85rem; }
+
+        body.page-publisher .pb-composer-card { width: min(1080px, calc(100vw - 2rem)); max-width: none; }
+        body.page-publisher .pb-composer { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 1.2rem; }
+        body.page-publisher .pb-composer-foot { display: flex; align-items: center; gap: 0.6rem; justify-content: flex-end; flex-wrap: wrap; margin-top: 0.4rem; }
+        body.page-publisher .pb-composer-foot > :first-child { margin-right: auto; }
+        body.page-publisher .pb-composer-foot button { width: auto; }
+        body.page-publisher .pb-check { display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 500; }
+        body.page-publisher .pb-check input { width: auto; }
+        body.page-publisher .pb-preview { background: #14161c; border: 1px solid #262a33; border-radius: 12px; padding: 1rem; align-self: start; position: sticky; top: 0; }
+        body.page-publisher .pb-preview-title { font-weight: 700; margin-bottom: 0.7rem; }
+        body.page-publisher .pb-preview-card { background: #1b1f23; border: 1px solid #2c3036; border-radius: 10px; padding: 0.9rem; min-height: 120px; }
+        body.page-publisher .pb-preview-head { display: flex; gap: 0.6rem; align-items: center; margin-bottom: 0.6rem; }
+        body.page-publisher .pb-preview-text { font-size: 0.9rem; line-height: 1.5; overflow-wrap: anywhere; }
+        body.page-publisher .pb-preview-text[data-clamp] { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+        body.page-publisher .pb-preview-image { display: block; width: 100%; border-radius: 8px; margin-top: 0.6rem; }
+        body.page-publisher .pb-preview-empty { text-align: center; padding: 2rem 0.5rem; }
+        @media (max-width: 860px) {
+            body.page-publisher .pb-composer { grid-template-columns: 1fr; }
+            body.page-publisher .pb-preview { position: static; }
+            body.page-publisher .pb-row { grid-template-columns: 1fr; }
+            body.page-publisher .pb-time { padding-top: 0; }
+            body.page-publisher .pb-day-head { margin-left: 0; }
+            body.page-publisher .pb-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
         body.page-publisher .composer-row { display: flex; gap: 0.5rem; }
         body.page-publisher .composer-image { display: grid; gap: 0.5rem; }
         body.page-publisher .composer-image-head { display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
@@ -1650,7 +1791,7 @@
                 <span class="bf-avatar" aria-hidden="true">in</span>
                 <div>
                     <h1>Publish</h1>
-                    <p>LinkedIn · review every post on the calendar before it goes out</p>
+                    <p>LinkedIn · <button type="button" class="pb-link" id="pbGoal" onclick="PB.openSettings()">+ Set a posting goal</button></p>
                 </div>
             </div>
             <button type="button" class="hero-action with-ico" id="newScheduleBtn">
@@ -1682,10 +1823,22 @@
                         <button type="button" class="bf-tab" role="tab" data-tab="sent" aria-selected="false" onclick="setTab('sent')">Sent <span class="bf-count" id="tabCountSent">0</span></button>
                     </div>
                     <div class="bf-right">
-                        <span class="bf-tz" id="bfTz"></span>
+                        <div class="bf-view pb-range" role="group" aria-label="Calendar range">
+                            <button type="button" data-range="week" aria-pressed="false" onclick="PB.setRange('week')">Week</button>
+                            <button type="button" data-range="month" aria-pressed="true" onclick="PB.setRange('month')">Month</button>
+                        </div>
+                        <select id="pbTagFilter" class="pb-select" aria-label="Filter by tag"><option value="">All tags</option></select>
+                        <button type="button" class="pb-link" id="bfTz" onclick="PB.openSettings()"></button>
                         <div class="bf-view" role="group" aria-label="View">
-                            <button type="button" data-view="list" aria-pressed="false" onclick="setView('list')">List</button>
-                            <button type="button" data-view="calendar" aria-pressed="true" onclick="setView('calendar')">Calendar</button>
+                            <button type="button" data-view="list" aria-pressed="true" onclick="setView('list')">List</button>
+                            <button type="button" data-view="calendar" aria-pressed="false" onclick="setView('calendar')">Calendar</button>
+                        </div>
+                        <div class="pb-menu">
+                            <button type="button" class="pb-btn" data-menu aria-label="More actions">⋮</button>
+                            <div class="pb-menu-list" hidden>
+                                <button type="button" id="pbToggleSlots" onclick="PB.toggleSlots()">Hide posting times</button>
+                                <button type="button" onclick="PB.openSettings()">Manage posting times</button>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -1786,12 +1939,29 @@
     </div>
 
     <!-- New post composer: write or get an AI suggestion, then schedule it. -->
-    <div class="modal-overlay" id="composerModal" role="dialog" aria-modal="true" aria-labelledby="composerTitle">
-        <div class="modal-card schedule-modal">
+    <!-- Posting times, time zone and goal (from the ⋮ menu or the time zone button). -->
+    <div class="modal-overlay" id="pbSettingsModal" role="dialog" aria-modal="true" aria-labelledby="pbSettingsTitle">
+        <div class="modal-card pb-settings-card">
             <div class="modal-head">
-                <h3 id="composerTitle">New post</h3>
+                <h3 id="pbSettingsTitle">Posting schedule</h3>
+                <button class="modal-close" type="button" onclick="PB.closeSettings()" aria-label="Close">×</button>
+            </div>
+            <div id="pbSettingsBody"></div>
+            <div class="pb-composer-foot">
+                <span></span>
+                <button type="button" class="secondary" onclick="PB.closeSettings()">Cancel</button>
+                <button type="button" id="pbSettingsSave">Save</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="composerModal" role="dialog" aria-modal="true" aria-labelledby="composerTitle">
+        <div class="modal-card schedule-modal pb-composer-card">
+            <div class="modal-head">
+                <h3 id="composerTitle">Create post</h3>
                 <button class="modal-close" type="button" onclick="closeComposer()" aria-label="Close">×</button>
             </div>
+            <div class="pb-composer">
             <form id="composerForm" onsubmit="submitComposer(event)">
                 <label>Topic for an AI suggestion
                     <div class="composer-row">
@@ -1820,12 +1990,33 @@
                         </div>
                     </div>
                 </div>
-                <label>Publish at
-                    <input type="datetime-local" id="composerWhen" required>
+                <label>Tags (only in PostCraft, for filtering)
+                    <input type="text" id="composerTags" maxlength="200" placeholder="e.g. funding, freshers">
                 </label>
+                <label>When
+                    <select id="composerMode" onchange="PB.onModeChange()">
+                        <option value="next">Next available: the next free posting time</option>
+                        <option value="prioritize">Prioritize: top of the queue</option>
+                        <option value="now">Now: publish right away</option>
+                        <option value="custom">Set date and time</option>
+                    </select>
+                </label>
+                <label id="composerWhenWrap">Publish at
+                    <input type="datetime-local" id="composerWhen">
+                </label>
+                <div class="form-hint" id="composerModeHint"></div>
                 <div class="form-hint" id="composerMessage" aria-live="polite"></div>
-                <button type="submit" id="composerSubmit">Schedule post</button>
+                <div class="pb-composer-foot">
+                    <label class="pb-check"><input type="checkbox" id="composerAnother"> Create another</label>
+                    <button type="button" class="secondary" id="composerDraft" onclick="PB.saveDraft(this)">Save draft</button>
+                    <button type="submit" id="composerSubmit">Add to queue</button>
+                </div>
             </form>
+            <aside class="pb-preview" aria-label="LinkedIn preview">
+                <div class="pb-preview-title">LinkedIn preview</div>
+                <div class="pb-preview-card" id="composerPreviewBody"></div>
+            </aside>
+            </div>
         </div>
     </div>
 
@@ -1963,6 +2154,7 @@
          is trusted just because the client sent it. -->
     <script src="/ui.js"></script>
     <script src="/app-shell.js"></script>
+    <script src="/publish-buffer.js"></script>
     <script>
         // In-page notifications instead of blocking alert() pop-ups.
         const notifyError = (message) => PostCraftUI.toast(message, 'error');
@@ -2817,15 +3009,18 @@
         // Approvals left open 48 hours past their time are closed by the next
         // scheduler run; they are not counted as waiting in the meantime.
         const APPROVAL_WINDOW_MS = 48 * 60 * 60 * 1000;
+        // Drafts are stored as "failed" with metadata.isDraft (the database has
+        // no draft status), so they are matched by that flag.
+        const isDraftItem = (item) => Boolean(item.metadata?.isDraft);
         const TAB_MATCH = {
-            queue: (item) => queueStatusClass(item.status) === 'st-scheduled',
-            drafts: () => false,
+            queue: (item) => !isDraftItem(item) && queueStatusClass(item.status) === 'st-scheduled',
+            drafts: (item) => isDraftItem(item),
             approvals: (item) => queueStatusClass(item.status) === 'st-pending' &&
                 new Date(item.scheduledFor).getTime() >= Date.now() - APPROVAL_WINDOW_MS,
             sent: (item) => queueStatusClass(item.status) === 'st-published'
         };
         let activeTab = 'queue';
-        let viewMode = 'calendar';
+        let viewMode = 'list'; // Buffer opens Publish on the Queue list
 
         function visibleQueue() {
             const match = TAB_MATCH[activeTab] || (() => true);
@@ -2852,7 +3047,7 @@
 
         function setView(mode) {
             viewMode = mode;
-            document.querySelectorAll('.bf-view button').forEach((button) => {
+            document.querySelectorAll('.bf-view button[data-view]').forEach((button) => {
                 button.setAttribute('aria-pressed', String(button.dataset.view === mode));
             });
             renderQueueCalendar();
@@ -2862,6 +3057,12 @@
         function renderQueueList() {
             const container = document.getElementById('queueList');
             container.classList.add('is-list');
+            container.classList.remove('is-week');
+            // Buffer-style list (slots, cards) lives in /publish-buffer.js.
+            if (window.PB) {
+                PB.renderList(container);
+                return;
+            }
             const items = visibleQueue();
             // Sent shows the newest first; the other tabs the soonest first.
             if (activeTab === 'sent') items.reverse();
@@ -2907,6 +3108,7 @@
             const container = document.getElementById('queueList');
             // Month arrows only make sense on the calendar.
             document.querySelector('.cal-nav')?.classList.toggle('is-hidden', viewMode === 'list');
+            document.querySelector('.pb-range')?.classList.toggle('is-hidden', viewMode === 'list');
             if (viewMode === 'list') {
                 calSummary.textContent = '';
                 renderMonthStats(currentQueue);
@@ -2914,14 +3116,20 @@
                 return;
             }
             container.classList.remove('is-list');
+            if (window.PB && PB.calendarRange() === 'week') {
+                PB.renderWeek(container, calMonthLabel, calSummary);
+                return;
+            }
+            container.classList.remove('is-week');
             const year = calendarMonth.getFullYear();
             const month = calendarMonth.getMonth();
             const todayKey = toDayKey(new Date());
 
             // The calendar shows every post, like a scheduler's calendar view;
-            // the tabs filter the List view.
+            // the tabs filter the List view. Drafts have no date, so they are
+            // left out; the tags filter applies.
             const itemsByDay = {};
-            currentQueue.forEach((item) => {
+            currentQueue.filter((item) => !isDraftItem(item) && (!window.PB || PB.matchesTag(item))).forEach((item) => {
                 const key = queueItemDayKey(item);
                 if (!key) return;
                 if (!itemsByDay[key]) itemsByDay[key] = [];
@@ -3024,19 +3232,24 @@
         // ---- New schedule pop-up --------------------------------------------
         const scheduleModal = document.getElementById('scheduleModal');
 
-        function openComposer() {
+        // options: { when, content, tags } from "+ New" on a slot, Duplicate, etc.
+        function openComposer(options) {
             if (!isSignedIn) {
                 notifyError('Sign in before writing a post.');
                 return;
             }
+            const opts = options && typeof options === 'object' && !(options instanceof Event) ? options : {};
             const when = new Date(Date.now() + 60 * 60 * 1000);
             when.setMinutes(0, 0, 0);
             document.getElementById('composerWhen').value = toLocalInputValue(when);
             document.getElementById('composerMessage').textContent = '';
+            document.getElementById('composerContent').value = '';
+            document.getElementById('composerTopic').value = '';
             clearComposerImage();
             updateComposerCount();
             document.getElementById('composerModal').style.display = 'flex';
-            document.getElementById('composerTopic').focus();
+            if (window.PB) PB.onComposerOpen(opts);
+            document.getElementById(opts.content ? 'composerContent' : 'composerTopic').focus();
         }
 
         function closeComposer() {
@@ -3142,6 +3355,8 @@
         }
 
         async function submitComposer(event) {
+            // Next available / Prioritize / Now / Set date and time.
+            if (window.PB) return PB.submitComposer(event);
             event.preventDefault();
             const content = document.getElementById('composerContent').value.trim();
             const when = new Date(document.getElementById('composerWhen').value);
@@ -3234,6 +3449,7 @@
             renderQueueCalendar();
             renderUpNext();
             renderQueueDay();
+            if (window.PB) PB.renderHeaderBits();
         }
 
         async function refreshOverview() {
@@ -3687,6 +3903,7 @@
                 loadProviderStatus();
                 loadTelegramStatus();
                 refreshOverview();
+                if (window.PB) PB.load();
                 openComposerFromUrl();
             } else {
                 linkedinOAuthStatus.textContent = 'Sign in first to check LinkedIn OAuth status.';
