@@ -117,7 +117,7 @@ const GOOD_BODY = [
             link_policy: { default_mode: 'first_comment', status: 'agreed' }
         }, ['https://a.example/1']);
         const changes = playbookService.describeChanges(null, next).join('\n');
-        assert.ok(/Length: 900-1300 -> 600-1000/.test(changes), changes);
+        assert.ok(/Length: 600-1300 -> 600-1000/.test(changes), changes);
         assert.ok(/Links: none \(contested\) -> first_comment \(agreed\)/.test(changes), changes);
         assert.ok(/contested/.test(changes));
     });
@@ -147,8 +147,43 @@ const GOOD_BODY = [
         assert.deepStrictEqual(draftFlow.selectPassingDrafts([failed]), []);
     });
 
-    await runTest('relevance: the default bar for a story is 7 out of 10', () => {
-        assert.strictEqual(contentSettings.get().minStoryScore, 7);
+    await runTest('relevance: the default bars are relevance 6 and so-what 5 out of 10', () => {
+        assert.strictEqual(contentSettings.get().minStoryScore, 6);
+        assert.strictEqual(contentSettings.get().minSoWhatScore, 5);
+    });
+
+    await runTest('stories: legal and corporate-dispute stories are excluded', () => {
+        const { isExcludedByTitle } = require('../services/storyScorer');
+        [
+            'Delhivery initiates arbitration against former shareholders of Ecom Express',
+            'OpenAI\'s new countersuit accuses Apple of unlawfully pressuring vendors',
+            'No HC relief to Tata Trusts on plea against Chandrasekaran reappointment',
+            'Delhi HC Denies TikTok Interim Relief In Trademark Dispute',
+            'Startup founder sues rival over stolen code'
+        ].forEach((title) => assert.ok(isExcludedByTitle(title), 'should be excluded: ' + title));
+        [
+            'Gujarat engineer uses AI to find a Java exploit in 3 days',
+            'Adi Vaani AI platform adds ten tribal languages',
+            'Fintech startups use AI for KYC and underwriting'
+        ].forEach((title) => assert.ok(!isExcludedByTitle(title), 'should stay: ' + title));
+        const { buildScoringPrompt } = require('../services/storyScorer');
+        assert.ok(/Legal disputes, lawsuits, arbitration/.test(buildScoringPrompt('niche', [], {})), 'the scoring prompt must tell the model to rate legal stories low');
+    });
+
+    await runTest('fact sheet: only facts the article really states reach the writer', async () => {
+        const article = { title: 'Adi Vaani adds ten tribal languages', summary: 'The platform now supports ten tribal languages, up from four.', detail: 'It bundles speech-to-speech, OCR and video subtitling. Builders say the data is scarce.', link: 'https://n.example/v' };
+        const generator = { async generateJSON() {
+            return { facts: [
+                { fact: 'The platform supports ten tribal languages', quote: 'The platform now supports ten tribal languages, up from four.' },
+                { fact: 'A patient and a doctor cannot understand each other', quote: 'a patient and a doctor cannot understand each other' }
+            ] };
+        } };
+        const sheet = await postWriter.extractFactSheet(generator, article);
+        assert.deepStrictEqual(sheet, ['The platform supports ten tribal languages']);
+
+        const prompt = postWriter.buildDraftPrompt({ story: { ...article, factSheet: sheet }, topic: 'niche', structure: 'contrarian', hookType: 'claim', playbook, voice: { guide: '', examples: [] } });
+        assert.ok(/FACT SHEET/.test(prompt) && prompt.includes('ten tribal languages'));
+        assert.ok(/State only facts from the FACT SHEET/.test(prompt));
     });
 
     await runTest('stories: the same news from two outlets is offered once', () => {
@@ -170,7 +205,7 @@ const GOOD_BODY = [
             { i: 2, relevance: 1, so_what: 9, angle: 'b' },
             { i: 3, relevance: 9, so_what: 3, angle: 'c' },
             { i: 4, relevance: 9, so_what: 8, angle: 'd' }
-        ], { minScore: 6, freshHours: 48, now });
+        ], { minRelevance: 6, minSoWhat: 6, freshHours: 48, now });
         assert.deepStrictEqual(ranked.map((item) => item.title), ['Relevant and sharp', 'Older but strong']);
     });
 
@@ -208,7 +243,7 @@ const GOOD_BODY = [
         assert.ok(!/https?:\/\//.test(draft.post_copy));
         assert.ok(!/#Spam/.test(draft.post_copy));
         assert.ok(draft.post_copy.includes(angle));
-        assert.deepStrictEqual(draft.hashtags, ['#AIIndia', '#Startups', '#Four'], 'deduped and capped at the playbook maximum');
+        assert.deepStrictEqual(draft.hashtags, ['#AIIndia', '#Startups', '#Four', '#Five', '#Six'], 'deduped and capped at the playbook maximum (5)');
         assert.strictEqual(draft.source_url, story.link);
         assert.strictEqual(draft.hook, 'Hook line here.');
         assert.ok(!('secret' in draft));
@@ -226,7 +261,7 @@ const GOOD_BODY = [
         assert.ok(check.issues.some((issue) => /generic question/.test(issue)));
         assert.ok(check.issues.some((issue) => /block paragraph/.test(issue)));
 
-        const good = postWriter.normalizeDraft({ post_copy: GOOD_BODY, hashtags: ['StartupIndia', 'Freshers'] }, story, playbook);
+        const good = postWriter.normalizeDraft({ post_copy: GOOD_BODY, hashtags: ['StartupIndia', 'Freshers', 'IndiaTech'] }, story, playbook);
         const clean = postWriter.checkDraft(good, playbook);
         assert.deepStrictEqual(clean.bannedHits, []);
         assert.deepStrictEqual(clean.issues, [], clean.issues.join(' | '));
@@ -273,6 +308,9 @@ const GOOD_BODY = [
         let drafts = 0;
         const generator = {
             async generateJSON(prompt) {
+                if (prompt.includes('Read this news article')) {
+                    return { facts: [] };
+                }
                 if (prompt.includes('strict editor')) {
                     return drafts === 1
                         ? { hook: 4, specificity: 5, opinion: 3, originality: 4, claims: [], notes: 'Reads like a summary.' }
@@ -280,7 +318,7 @@ const GOOD_BODY = [
                 }
                 drafts += 1;
                 prompts.push(prompt);
-                return { post_copy: GOOD_BODY.replace('Which skill', drafts === 1 ? 'Which skill' : 'Which one skill'), hashtags: ['StartupIndia'] };
+                return { post_copy: GOOD_BODY.replace('Which skill', drafts === 1 ? 'Which skill' : 'Which one skill'), hashtags: ['StartupIndia', 'Freshers', 'IndiaTech'] };
             }
         };
         const draft = await postWriter.writeDraft({ generator, story, topic: 'niche', structure: 'contrarian', hookType: 'number', playbook, voice: { guide: '', examples: [] } });
@@ -292,12 +330,12 @@ const GOOD_BODY = [
     });
 
     await runTest('writer: the link is only in the text for "in body"; hashtags go at the end', () => {
-        const draft = postWriter.normalizeDraft({ post_copy: GOOD_BODY, hashtags: ['StartupIndia', 'Freshers'] }, story, playbook);
+        const draft = postWriter.normalizeDraft({ post_copy: GOOD_BODY, hashtags: ['StartupIndia', 'Freshers', 'IndiaTech'] }, story, playbook);
         assert.ok(!postWriter.assemblePost(draft, 'none').includes(story.link));
         assert.ok(!postWriter.assemblePost(draft, 'first_comment').includes(story.link));
         const inBody = postWriter.assemblePost(draft, 'in_body');
         assert.ok(inBody.includes(story.link));
-        assert.ok(inBody.endsWith('#StartupIndia #Freshers'));
+        assert.ok(inBody.endsWith('#StartupIndia #Freshers #IndiaTech'));
     });
 
     // -------------------------------------------------------------- cadence
@@ -332,6 +370,37 @@ const GOOD_BODY = [
     const account = { id: 'acc', accessToken: 't', authorUrn: 'urn:li:person:x' };
     const originalPublish = platformPublishers.publishToPlatform;
     const originalComment = platformPublishers.commentOnLinkedInPost;
+
+    await runTest('video studio: the request carries the hook, beats and a matching format', async () => {
+        const videoStudio = require('../services/videoStudio');
+        const request = videoStudio.buildRequest({
+            hook: '68 of 114 startups turned profitable',
+            script_beats: ['Profit is the new headline', 'Learn pricing'],
+            on_screen_text: ['68 of 114'],
+            source_url: 'https://example.com/a'
+        }, { structure: 'three_point' });
+        assert.strictEqual(request.topic, '68 of 114 startups turned profitable');
+        assert.ok(request.notes.includes('Learn pricing'));
+        assert.ok(request.options.includes('format=listicle'));
+    });
+
+    await runTest('video studio: off by default, and a dry run never calls the network', async () => {
+        const videoStudio = require('../services/videoStudio');
+        const realFetch = global.fetch;
+        let calls = 0;
+        global.fetch = async () => { calls += 1; return { ok: true, json: async () => ({}) }; };
+        try {
+            const off = await videoStudio.handOff({ structured: { hook: 'x' }, meta: {} });
+            assert.strictEqual(off.status, 'skipped');
+            process.env.POSTCRAFT_VIDEO_STUDIO = '1';
+            const dry = await videoStudio.handOff({ structured: { hook: 'x' }, meta: {} });
+            assert.strictEqual(dry.status, 'dry_run');
+            assert.strictEqual(calls, 0, 'a dry run called the network');
+        } finally {
+            delete process.env.POSTCRAFT_VIDEO_STUDIO;
+            global.fetch = realFetch;
+        }
+    });
 
     await runTest('dry run: approving a draft publishes nothing', async () => {
         process.env.POSTCRAFT_DRY_RUN = '1';

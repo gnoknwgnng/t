@@ -44,6 +44,9 @@ const FALLBACK_PLAYBOOK = {
     confidence: 'low',
     rules: [
         { text: 'Put the main idea in the first 150 characters so it works before "see more".', status: 'agreed', confidence: 'medium', source: '' },
+        { text: 'Open with a specific number from the story when there is one; sampled posts in this niche do this often.', status: 'agreed', confidence: 'low', source: '' },
+        { text: 'Use short one-line paragraphs; sampled posts break lines far more often than blocks of text.', status: 'agreed', confidence: 'low', source: '' },
+        { text: 'Ending with a question is optional: sampled posts rarely end with one, so end with a concrete takeaway when that fits better.', status: 'contested', confidence: 'low', source: '' },
         { text: 'Posts need a clear point of view; generic summaries without a perspective are distributed less.', status: 'agreed', confidence: 'medium', source: '' },
         { text: 'Whether an external link in the post body reduces reach is disputed; test it on this account.', status: 'contested', confidence: 'low', source: '' }
     ],
@@ -51,9 +54,10 @@ const FALLBACK_PLAYBOOK = {
         { format: 'text', note: 'Short paragraphs of 1 to 3 lines with white space.' },
         { format: 'carousel', note: 'Document posts tend to get the most engagement.' }
     ],
-    hashtag_policy: { min: 1, max: 3, placement: 'end' },
+    // Sampled posts in this niche (28 Nov 2026) used 3 to 8 hashtags.
+    hashtag_policy: { min: 3, max: 5, placement: 'end' },
     link_policy: { default_mode: 'none', status: 'contested' },
-    length_range: { min: 900, max: 1300 },
+    length_range: { min: 600, max: 1300 },
     posting_windows: [{ days: [2, 3, 4], start_hour: 8, end_hour: 10, timezone: 'Asia/Kolkata' }],
     things_to_avoid: [
         'Opening with "Today", "In a recent", "Excited to" or a plain summary sentence',

@@ -17,6 +17,7 @@ const playbookService = require('./playbookService');
 const storyScorer = require('./storyScorer');
 const postWriter = require('./postWriter');
 const platformPublishers = require('./platformPublishers');
+const videoStudio = require('./videoStudio');
 
 // What this user has already posted or been offered, newest first.
 function historyFor(state, userId, excludeItemId = '') {
@@ -165,6 +166,13 @@ async function approveDraft({ queueItem, account, choiceIndex }) {
     const linkMode = queueItem.metadata?.linkMode || 'none';
     const metadata = publishedMetadata(queueItem, draft, linkMode, choiceIndex);
     const patch = { content: draft.final_text, metadata, updatedAt: new Date().toISOString() };
+
+    // Video Studio handoff: records what was sent (or would be) on the post.
+    // A failure here never blocks the LinkedIn post.
+    const video = await videoStudio.handOff({ structured: metadata.structured, meta: { ...draft.meta, structure: metadata.structure, topic: metadata.topic } });
+    if (video.status !== 'skipped') {
+        metadata.videoStudio = { status: video.status, payload: video.payload, runId: video.runId || null, error: video.error || null };
+    }
 
     if (settings.dryRun) {
         patch.status = 'failed';

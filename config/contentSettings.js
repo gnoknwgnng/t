@@ -57,9 +57,13 @@ function get() {
         nicheFeeds: list('POSTCRAFT_NICHE_FEEDS', DEFAULT_NICHE_FEEDS),            // separate with |
         nicheSearches: list('POSTCRAFT_NICHE_SEARCHES', DEFAULT_NICHE_SEARCHES),   // separate with |
         freshHours: number('POSTCRAFT_FRESH_HOURS', 48, 6, 168),
-        // A story needs at least this (0-10) on BOTH niche relevance and
-        // "so what" potential, or it is dropped.
-        minStoryScore: number('POSTCRAFT_MIN_STORY_SCORE', 7, 0, 10),
+        // A story needs at least minStoryScore (0-10) for niche relevance AND
+        // minSoWhatScore (0-10) for "so what" potential, or it is dropped.
+        // Tuned on content/eval/stories.json: relevance 6 / so-what 5 kept
+        // every labelled-relevant story the filter passed and recovered most
+        // of the rest.
+        minStoryScore: number('POSTCRAFT_MIN_STORY_SCORE', 6, 0, 10),
+        minSoWhatScore: number('POSTCRAFT_MIN_SO_WHAT_SCORE', 5, 0, 10),
         maxStoriesToScore: number('POSTCRAFT_MAX_STORIES_TO_SCORE', 14, 3, 30),
 
         // ---- Quality gate (Step 4) -----------------------------------------
@@ -105,7 +109,15 @@ function get() {
         // ---- Safety --------------------------------------------------------
         // When on, nothing is ever sent to LinkedIn: approving a draft only
         // records what would have been published.
-        dryRun: flag('POSTCRAFT_DRY_RUN')
+        dryRun: flag('POSTCRAFT_DRY_RUN'),
+
+        // ---- Video Studio handoff -----------------------------------------
+        // Off by default. When enabled, approving a draft builds the Video
+        // Studio request; it is only sent when `live` is also on.
+        videoStudio: {
+            enabled: flag('POSTCRAFT_VIDEO_STUDIO'),
+            live: flag('POSTCRAFT_VIDEO_STUDIO_LIVE')
+        }
     };
 }
 

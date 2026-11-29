@@ -1,0 +1,245 @@
+{
+  "ranAt": "2026-11-28T17:48:48.683Z",
+  "scores": {
+    "s01": {
+      "relevance": 3,
+      "soWhat": 7,
+      "freshness": 10,
+      "total": 5.8
+    },
+    "s02": {
+      "relevance": 3,
+      "soWhat": 2,
+      "freshness": 10,
+      "total": 4.04
+    },
+    "s03": {
+      "relevance": 3,
+      "soWhat": 6,
+      "freshness": 9.9,
+      "total": 5.43
+    },
+    "s04": {
+      "relevance": 4,
+      "soWhat": 5,
+      "freshness": 9.8,
+      "total": 5.51
+    },
+    "s05": {
+      "relevance": 2,
+      "soWhat": 3,
+      "freshness": 9.8,
+      "total": 3.9
+    },
+    "s06": {
+      "relevance": 0,
+      "soWhat": 0,
+      "freshness": 9.8,
+      "total": 1.95
+    },
+    "s07": {
+      "relevance": 3,
+      "soWhat": 5,
+      "freshness": 9.7,
+      "total": 5.05
+    },
+    "s08": {
+      "relevance": 2,
+      "soWhat": 3,
+      "freshness": 9.7,
+      "total": 3.89
+    },
+    "s09": {
+      "relevance": 2,
+      "soWhat": 2,
+      "freshness": 9.7,
+      "total": 3.53
+    },
+    "s10": {
+      "relevance": 4,
+      "soWhat": 6,
+      "freshness": 9.6,
+      "total": 5.83
+    },
+    "s11": {
+      "relevance": 5,
+      "soWhat": 6,
+      "freshness": 9.6,
+      "total": 6.27
+    },
+    "s12": {
+      "relevance": 4,
+      "soWhat": 7,
+      "freshness": 9.6,
+      "total": 6.17
+    },
+    "s13": {
+      "relevance": 7,
+      "soWhat": 6,
+      "freshness": 9.5,
+      "total": 7.15
+    },
+    "s14": {
+      "relevance": 6,
+      "soWhat": 6,
+      "freshness": 9.5,
+      "total": 6.7
+    },
+    "s15": {
+      "relevance": 8,
+      "soWhat": 7,
+      "freshness": 9.5,
+      "total": 7.94
+    },
+    "s16": {
+      "relevance": 7,
+      "soWhat": 6,
+      "freshness": 9.4,
+      "total": 7.14
+    },
+    "s17": {
+      "relevance": 9,
+      "soWhat": 8,
+      "freshness": 9.4,
+      "total": 8.73
+    },
+    "s18": {
+      "relevance": 7,
+      "soWhat": 6,
+      "freshness": 9.4,
+      "total": 7.13
+    },
+    "s19": {
+      "relevance": 6,
+      "soWhat": 5,
+      "freshness": 9.4,
+      "total": 6.33
+    },
+    "s20": {
+      "relevance": 5,
+      "soWhat": 5,
+      "freshness": 9.3,
+      "total": 5.87
+    },
+    "s21": {
+      "relevance": 4,
+      "soWhat": 6,
+      "freshness": 9.3,
+      "total": 5.76
+    },
+    "s22": {
+      "relevance": 8,
+      "soWhat": 7,
+      "freshness": 9.3,
+      "total": 7.91
+    },
+    "s23": {
+      "relevance": 2,
+      "soWhat": 1,
+      "freshness": 9.3,
+      "total": 3.11
+    },
+    "s24": {
+      "relevance": 9,
+      "soWhat": 8,
+      "freshness": 9.3,
+      "total": 8.71
+    },
+    "s25": {
+      "relevance": 1,
+      "soWhat": 1,
+      "freshness": 9.2,
+      "total": 2.65
+    },
+    "s26": {
+      "relevance": 8,
+      "soWhat": 7,
+      "freshness": 9.2,
+      "total": 7.9
+    },
+    "s27": {
+      "relevance": 0,
+      "soWhat": 0,
+      "freshness": 9.2,
+      "total": 1.84
+    },
+    "s28": {
+      "relevance": 0,
+      "soWhat": 0,
+      "freshness": 9.2,
+      "total": 1.84
+    },
+    "s29": {
+      "relevance": 8,
+      "soWhat": 7,
+      "freshness": 9.1,
+      "total": 7.88
+    },
+    "s30": {
+      "relevance": 2,
+      "soWhat": 1,
+      "freshness": 9.1,
+      "total": 3.08
+    },
+    "s31": {
+      "relevance": 8,
+      "soWhat": 7,
+      "freshness": 9,
+      "total": 7.86
+    },
+    "s32": {
+      "relevance": 1,
+      "soWhat": 1,
+      "freshness": 9,
+      "total": 2.61
+    },
+    "s33": {
+      "relevance": 7,
+      "soWhat": 6,
+      "freshness": 8.7,
+      "total": 7
+    },
+    "s34": {
+      "relevance": 1,
+      "soWhat": 1,
+      "freshness": 8.6,
+      "total": 2.52
+    },
+    "s35": {
+      "relevance": 8,
+      "soWhat": 7,
+      "freshness": 8.5,
+      "total": 7.75
+    },
+    "s36": {
+      "relevance": 2,
+      "soWhat": 1,
+      "freshness": 8.4,
+      "total": 2.94
+    },
+    "s37": {
+      "relevance": 6,
+      "soWhat": 5,
+      "freshness": 8.4,
+      "total": 6.13
+    },
+    "s38": {
+      "relevance": 1,
+      "soWhat": 1,
+      "freshness": 8.4,
+      "total": 2.48
+    },
+    "s39": {
+      "relevance": 7,
+      "soWhat": 6,
+      "freshness": 8.4,
+      "total": 6.93
+    },
+    "s40": {
+      "relevance": 8,
+      "soWhat": 7,
+      "freshness": 8.4,
+      "total": 7.72
+    }
+  }
+}
