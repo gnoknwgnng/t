@@ -154,6 +154,9 @@ function publishedMetadata(queueItem, draft, linkMode, choiceIndex) {
     };
 }
 
+// How long an approved post waits for its video before going out as text.
+const VIDEO_WAIT_MS = 60 * 60 * 1000;
+
 // Publishes one approved draft. Returns { patch, published, dryRun, note }.
 // `patch` is what the caller saves on the queue item.
 async function approveDraft({ queueItem, account, choiceIndex }) {
@@ -179,6 +182,19 @@ async function approveDraft({ queueItem, account, choiceIndex }) {
         patch.error = 'Dry run: this post was approved but NOT published.';
         patch.metadata = { ...metadata, dryRun: true };
         return { patch, published: false, dryRun: true, note: 'Dry run: nothing was sent to LinkedIn.' };
+    }
+
+    // A video is being made: hold the post so both go out together. The
+    // scheduler picks it up, waits for the video and publishes (text only if
+    // the video fails or takes longer than the wait).
+    if (video.status === 'sent' && video.runId) {
+        const now = Date.now();
+        metadata.videoStudio.waitUntil = new Date(now + VIDEO_WAIT_MS).toISOString();
+        patch.status = 'scheduled';
+        patch.scheduledFor = new Date(now).toISOString();
+        patch.error = null;
+        patch.errorStatus = null;
+        return { patch, published: false, dryRun: false, waitingForVideo: true, note: '' };
     }
 
     const result = await platformPublishers.publishToPlatform('linkedin', account, { content: draft.final_text });

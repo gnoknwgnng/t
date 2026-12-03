@@ -8,7 +8,8 @@ const {
     createId,
     getProfile
 } = require('./publishingStore');
-const { publishToPlatform } = require('./platformPublishers');
+const platformPublishers = require('./platformPublishers');
+const videoStudio = require('./videoStudio');
 const LinkedInPostGenerator = require('../linkedinPostGenerator');
 const telegramService = require('./telegramService');
 const draftFlow = require('./draftFlow');
@@ -469,6 +470,115 @@ async function createScheduleAndQueue(payload, context = {}) {
     return { schedule, queueItems };
 }
 
+// Largest video sent to LinkedIn; anything bigger goes out as text only.
+const MAX_VIDEO_BYTES = 150 * 1024 * 1024;
+const MAX_VIDEO_ATTEMPTS = 3;
+
+// For a post that was approved while Video Studio makes its video. Returns
+// true while the post must keep waiting, false when it can be published now
+// (with the video attached, or as text only when the video failed or took too
+// long). Works in steps, one run after another, and records progress on
+// queueItem.metadata so each step fits in a short serverless run:
+//   1. ask Video Studio whether the video is finished
+//   2. send the finished video to LinkedIn
+//   3. wait until LinkedIn has processed it
+async function prepareVideo(queueItem, account, now = Date.now()) {
+    const studio = queueItem.metadata?.videoStudio;
+    if (!studio || studio.status !== 'sent' || !studio.runId || studio.outcome) {
+        return false;
+    }
+
+    const metadata = { ...queueItem.metadata, videoStudio: { ...studio } };
+    const video = { ...(metadata.video || {}) };
+    metadata.video = video;
+    queueItem.metadata = metadata;
+
+    const textOnly = (note) => {
+        metadata.videoStudio.outcome = 'text_only';
+        metadata.videoStudio.note = String(note || '').slice(0, 200);
+        delete metadata.video;
+        return false;
+    };
+
+    if (studio.waitUntil && now > new Date(studio.waitUntil).getTime()) {
+        return textOnly('the video was not ready in time');
+    }
+
+    try {
+        if (!video.url) {
+            const run = await videoStudio.checkRun(studio.runId);
+            if (run.state === 'failed') {
+                return textOnly(run.error || 'the video could not be made');
+            }
+            if (run.state !== 'ready') {
+                return true;
+            }
+            Object.assign(video, run.video);
+            if (Number(video.size) > MAX_VIDEO_BYTES) {
+                return textOnly('the video file is too large for LinkedIn');
+            }
+        }
+
+        if (!video.asset) {
+            video.asset = await platformPublishers.uploadLinkedInVideo(account, video);
+            // LinkedIn needs a moment to process it; checked on the next run.
+            return true;
+        }
+
+        const status = await platformPublishers.linkedInAssetStatus(account, video.asset);
+        if (status === 'AVAILABLE') {
+            video.ready = true;
+            metadata.videoStudio.outcome = 'attached';
+            return false;
+        }
+        if (status === 'FAILED') {
+            return textOnly('LinkedIn could not process the video');
+        }
+        return true;
+    } catch (error) {
+        video.attempts = (Number(video.attempts) || 0) + 1;
+        video.lastError = String(error.response?.data?.message || error.message).slice(0, 200);
+        if (video.attempts >= MAX_VIDEO_ATTEMPTS) {
+            return textOnly(`the video could not be sent to LinkedIn (${video.lastError})`);
+        }
+        return true;
+    }
+}
+
+// After a held post went out: adds the first-comment link and tells the user
+// on Telegram how it was published. The post is already live, so nothing in
+// here may fail the publish.
+async function afterHeldPublish(queueItem, account) {
+    const metadata = queueItem.metadata || {};
+    const outcome = metadata.videoStudio?.outcome;
+    if (!outcome) {
+        return;
+    }
+
+    let linkNote = '';
+    if (metadata.linkMode === 'first_comment' && metadata.articleLink && !metadata.linkComment) {
+        try {
+            await platformPublishers.commentOnLinkedInPost(account, queueItem.providerId, metadata.articleLink);
+            metadata.linkComment = 'posted';
+        } catch (error) {
+            metadata.linkComment = 'failed';
+            metadata.linkCommentError = String(error.response?.data?.message || error.message).slice(0, 200);
+            linkNote = ` The link could not be added as the first comment automatically. Add it yourself: ${metadata.articleLink}`;
+        }
+    }
+
+    if (metadata.telegramChatId) {
+        const text = outcome === 'attached'
+            ? 'PostCraft AI: your approved post is now on LinkedIn, with its video.'
+            : `PostCraft AI: your approved post is now on LinkedIn as text only, because ${metadata.videoStudio.note || 'the video was not available'}.`;
+        try {
+            await telegramService.sendMessage(metadata.telegramChatId, text + linkNote);
+        } catch (error) {
+            console.error('Scheduler: could not send the video notice:', error.message);
+        }
+    }
+}
+
 async function publishQueueItem(queueItemId, context = {}) {
     // Always read from the full state so we can find items regardless of user scope.
     const effectiveContext = context.scope === 'all' || context.localOnly ? context : { scope: 'all' };
@@ -595,19 +705,29 @@ async function publishQueueItem(queueItemId, context = {}) {
             return queueItem;
         }
 
+        // An approved post whose video is still being made waits here; it is
+        // looked at again on the next run.
+        if (await prepareVideo(queueItem, account)) {
+            queueItem.status = 'scheduled';
+            queueItem.updatedAt = new Date().toISOString();
+            await saveQueueItem(queueItem, effectiveContext);
+            return queueItem;
+        }
+
         // Recorded before LinkedIn is called: if this run is cut off after
         // LinkedIn accepted the post, the stuck-post recovery below marks it
         // for checking instead of sending it a second time.
         queueItem.metadata = { ...(queueItem.metadata || {}), publishAttemptAt: new Date().toISOString() };
         await updateQueueItemStatus(queueItem.id, { metadata: queueItem.metadata, updatedAt: new Date().toISOString() }, effectiveContext);
 
-        const result = await publishToPlatform(queueItem.platform, account, queueItem);
+        const result = await platformPublishers.publishToPlatform(queueItem.platform, account, queueItem);
         queueItem.status = 'published';
         queueItem.publishedAt = new Date().toISOString();
         queueItem.providerId = result.providerId;
         queueItem.providerResponse = result.providerResponse;
         queueItem.error = null;
         queueItem.errorStatus = null;
+        await afterHeldPublish(queueItem, account);
     } catch (error) {
         const publishError = formatPublishError(error);
         queueItem.status = 'failed';
@@ -754,5 +874,6 @@ module.exports = {
     buildScheduleSlots,
     buildCadenceSlots,
     zonedTimeToUtc,
-    needsTelegramChoice
+    needsTelegramChoice,
+    prepareVideo
 };

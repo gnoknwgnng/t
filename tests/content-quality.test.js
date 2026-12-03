@@ -449,6 +449,195 @@ const GOOD_BODY = [
         assert.ok(result.note.includes(story.link));
     });
 
+    // ------------------------------------------- video goes out with the post
+    const videoStudioModule = require('../services/videoStudio');
+    const withLiveVideoStudio = async (fetchStub, fn) => {
+        const originalFetch = global.fetch;
+        process.env.POSTCRAFT_VIDEO_STUDIO = '1';
+        process.env.POSTCRAFT_VIDEO_STUDIO_LIVE = '1';
+        process.env.VIDEO_STUDIO_URL = 'https://vs.example/api/make';
+        process.env.VIDEO_STUDIO_TOKEN = 'x';
+        global.fetch = fetchStub;
+        try {
+            return await fn();
+        } finally {
+            global.fetch = originalFetch;
+            delete process.env.POSTCRAFT_VIDEO_STUDIO;
+            delete process.env.POSTCRAFT_VIDEO_STUDIO_LIVE;
+            delete process.env.VIDEO_STUDIO_URL;
+            delete process.env.VIDEO_STUDIO_TOKEN;
+        }
+    };
+
+    await runTest('video: an approved post is held, not published, while its video is being made', async () => {
+        let publishCalls = 0;
+        platformPublishers.publishToPlatform = async () => { publishCalls += 1; return { providerId: 'urn:li:share:9' }; };
+        const result = await withLiveVideoStudio(
+            async () => ({ ok: true, json: async () => ({ ok: true, run_id: 123 }) }),
+            () => draftFlow.approveDraft({ queueItem: queueItem(), account, choiceIndex: 0 })
+        );
+        assert.strictEqual(publishCalls, 0);
+        assert.strictEqual(result.published, false);
+        assert.strictEqual(result.waitingForVideo, true);
+        assert.strictEqual(result.patch.status, 'scheduled');
+        assert.strictEqual(result.patch.content, 'FINAL TEXT');
+        assert.strictEqual(result.patch.metadata.videoStudio.runId, 123);
+        assert.ok(new Date(result.patch.metadata.videoStudio.waitUntil).getTime() > Date.now());
+    });
+
+    await runTest('video: a failed handoff publishes the post as text straight away', async () => {
+        let publishCalls = 0;
+        platformPublishers.publishToPlatform = async () => { publishCalls += 1; return { providerId: 'urn:li:share:9' }; };
+        platformPublishers.commentOnLinkedInPost = async () => ({});
+        const result = await withLiveVideoStudio(
+            async () => ({ ok: false, status: 500, json: async () => ({ error: 'boom' }) }),
+            () => draftFlow.approveDraft({ queueItem: queueItem(), account, choiceIndex: 0 })
+        );
+        assert.strictEqual(publishCalls, 1);
+        assert.strictEqual(result.patch.status, 'published');
+        assert.strictEqual(result.patch.metadata.videoStudio.status, 'failed');
+    });
+
+    await runTest('video: checkRun reports ready, failed, rendering and unknown', async () => {
+        let requested = '';
+        const ask = (response) => withLiveVideoStudio(
+            async (url) => { requested = url; return response; },
+            () => videoStudioModule.checkRun(123)
+        );
+
+        const ready = await ask({ ok: true, json: async () => ({ status: 'completed', conclusion: 'success', video: { url: 'https://files.example/v.mp4', size: 1000, tag: 'x-v7' } }) });
+        assert.strictEqual(requested, 'https://vs.example/api/run-video?run_id=123');
+        assert.strictEqual(ready.state, 'ready');
+        assert.deepStrictEqual(ready.video, { url: 'https://files.example/v.mp4', size: 1000, tag: 'x-v7' });
+
+        const failed = await ask({ ok: true, json: async () => ({ status: 'completed', conclusion: 'failure', video: null }) });
+        assert.strictEqual(failed.state, 'failed');
+
+        const rendering = await ask({ ok: true, json: async () => ({ status: 'in_progress', conclusion: null, video: null }) });
+        assert.strictEqual(rendering.state, 'rendering');
+
+        const unknown = await ask({ ok: false, status: 502, json: async () => ({ error: 'down' }) });
+        assert.strictEqual(unknown.state, 'unknown');
+
+        const notConfigured = await videoStudioModule.checkRun(123);
+        assert.strictEqual(notConfigured.state, 'unknown');
+    });
+
+    const originalCheckRun = videoStudioModule.checkRun;
+    const originalUploadVideo = platformPublishers.uploadLinkedInVideo;
+    const originalAssetStatus = platformPublishers.linkedInAssetStatus;
+    const heldItem = (extra = {}) => ({
+        id: 'queue_v',
+        content: 'FINAL TEXT',
+        metadata: {
+            videoStudio: { status: 'sent', runId: 123, waitUntil: new Date(Date.now() + 60000).toISOString() },
+            ...extra
+        }
+    });
+
+    await runTest('video: the scheduler waits, uploads, then attaches the video', async () => {
+        const item = heldItem();
+        let uploads = 0;
+        videoStudioModule.checkRun = async () => ({ state: 'rendering', video: null, error: null });
+        platformPublishers.uploadLinkedInVideo = async () => { uploads += 1; return 'urn:li:digitalmediaAsset:V1'; };
+        platformPublishers.linkedInAssetStatus = async () => 'PROCESSING';
+
+        // Still rendering: keep holding, nothing uploaded.
+        assert.strictEqual(await scheduler.prepareVideo(item, account), true);
+        assert.strictEqual(uploads, 0);
+
+        // Rendered: upload it, keep holding while LinkedIn processes it.
+        videoStudioModule.checkRun = async () => ({ state: 'ready', video: { url: 'https://files.example/v.mp4', size: 1000, tag: 'x-v7' }, error: null });
+        assert.strictEqual(await scheduler.prepareVideo(item, account), true);
+        assert.strictEqual(uploads, 1);
+        assert.strictEqual(item.metadata.video.asset, 'urn:li:digitalmediaAsset:V1');
+
+        // Processing: hold, and never upload a second copy.
+        assert.strictEqual(await scheduler.prepareVideo(item, account), true);
+        assert.strictEqual(uploads, 1);
+
+        // Processed: publish with the video.
+        platformPublishers.linkedInAssetStatus = async () => 'AVAILABLE';
+        assert.strictEqual(await scheduler.prepareVideo(item, account), false);
+        assert.strictEqual(item.metadata.video.ready, true);
+        assert.strictEqual(item.metadata.videoStudio.outcome, 'attached');
+
+        // Once decided, it is never looked at again.
+        assert.strictEqual(await scheduler.prepareVideo(item, account), false);
+    });
+
+    await runTest('video: the post goes out as text when the video fails, is late or will not upload', async () => {
+        // The video run failed.
+        const failedRun = heldItem();
+        videoStudioModule.checkRun = async () => ({ state: 'failed', video: null, error: 'the video run ended as "failure"' });
+        assert.strictEqual(await scheduler.prepareVideo(failedRun, account), false);
+        assert.strictEqual(failedRun.metadata.videoStudio.outcome, 'text_only');
+        assert.strictEqual(failedRun.metadata.video, undefined);
+
+        // The wait ran out.
+        const late = heldItem();
+        late.metadata.videoStudio.waitUntil = new Date(Date.now() - 1000).toISOString();
+        videoStudioModule.checkRun = async () => { throw new Error('should not be asked'); };
+        assert.strictEqual(await scheduler.prepareVideo(late, account), false);
+        assert.strictEqual(late.metadata.videoStudio.outcome, 'text_only');
+
+        // Video Studio cannot be reached: keep waiting, it is not a failure.
+        const unreachable = heldItem();
+        videoStudioModule.checkRun = async () => ({ state: 'unknown', video: null, error: 'down' });
+        assert.strictEqual(await scheduler.prepareVideo(unreachable, account), true);
+        assert.strictEqual(unreachable.metadata.videoStudio.outcome, undefined);
+
+        // LinkedIn refuses the upload three times.
+        const refused = heldItem();
+        videoStudioModule.checkRun = async () => ({ state: 'ready', video: { url: 'https://files.example/v.mp4', size: 1000 }, error: null });
+        platformPublishers.uploadLinkedInVideo = async () => { throw new Error('403 not permitted'); };
+        assert.strictEqual(await scheduler.prepareVideo(refused, account), true);
+        assert.strictEqual(await scheduler.prepareVideo(refused, account), true);
+        assert.strictEqual(await scheduler.prepareVideo(refused, account), false);
+        assert.strictEqual(refused.metadata.videoStudio.outcome, 'text_only');
+        assert.ok(refused.metadata.videoStudio.note.includes('403'));
+        assert.strictEqual(refused.metadata.video, undefined);
+
+        // LinkedIn could not process the uploaded file.
+        const unprocessed = heldItem({ video: { url: 'https://files.example/v.mp4', asset: 'urn:li:digitalmediaAsset:V2' } });
+        platformPublishers.linkedInAssetStatus = async () => 'FAILED';
+        assert.strictEqual(await scheduler.prepareVideo(unprocessed, account), false);
+        assert.strictEqual(unprocessed.metadata.videoStudio.outcome, 'text_only');
+
+        // A post with no video is left alone.
+        assert.strictEqual(await scheduler.prepareVideo({ id: 'q', metadata: {} }, account), false);
+    });
+
+    videoStudioModule.checkRun = originalCheckRun;
+    platformPublishers.uploadLinkedInVideo = originalUploadVideo;
+    platformPublishers.linkedInAssetStatus = originalAssetStatus;
+
+    await runTest('video: a ready video is sent to LinkedIn as a VIDEO post', async () => {
+        const axios = require('axios');
+        const originalPost = axios.post;
+        const sent = [];
+        axios.post = async (url, payload) => { sent.push({ url, payload }); return { headers: { 'x-restli-id': 'urn:li:share:77' }, data: {} }; };
+        try {
+            const withVideo = await originalPublish('linkedin', account, {
+                content: 'FINAL TEXT',
+                metadata: { articleTitle: 'A  title', video: { asset: 'urn:li:digitalmediaAsset:V1', ready: true } }
+            });
+            assert.strictEqual(withVideo.providerId, 'urn:li:share:77');
+            assert.strictEqual(sent.length, 1);
+            const share = sent[0].payload.specificContent['com.linkedin.ugc.ShareContent'];
+            assert.strictEqual(share.shareMediaCategory, 'VIDEO');
+            assert.strictEqual(share.media[0].media, 'urn:li:digitalmediaAsset:V1');
+            assert.strictEqual(share.media[0].title.text, 'A title');
+            assert.strictEqual(share.shareCommentary.text, 'FINAL TEXT');
+
+            // An uploaded but unprocessed video is never attached.
+            await originalPublish('linkedin', account, { content: 'FINAL TEXT', metadata: { video: { asset: 'urn:li:digitalmediaAsset:V1' } } });
+            assert.strictEqual(sent[1].payload.specificContent['com.linkedin.ugc.ShareContent'].shareMediaCategory, 'NONE');
+        } finally {
+            axios.post = originalPost;
+        }
+    });
+
     platformPublishers.publishToPlatform = originalPublish;
     platformPublishers.commentOnLinkedInPost = originalComment;
 

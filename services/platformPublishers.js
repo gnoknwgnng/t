@@ -37,6 +37,61 @@ async function uploadLinkedInImage(account, image) {
     return value.asset;
 }
 
+// Downloads the finished video and uploads it to LinkedIn. Returns the asset
+// urn; LinkedIn still has to process it before it can be posted.
+async function uploadLinkedInVideo(account, video) {
+    const download = await axios.get(video.url, {
+        responseType: 'arraybuffer',
+        maxContentLength: Infinity,
+        maxBodyLength: Infinity
+    });
+
+    const register = await axios.post('https://api.linkedin.com/v2/assets?action=registerUpload', {
+        registerUploadRequest: {
+            recipes: ['urn:li:digitalmediaRecipe:feedshare-video'],
+            owner: account.authorUrn,
+            serviceRelationships: [{ relationshipType: 'OWNER', identifier: 'urn:li:userGeneratedContent' }]
+        }
+    }, {
+        headers: {
+            Authorization: `Bearer ${account.accessToken}`,
+            'Content-Type': 'application/json',
+            'X-Restli-Protocol-Version': '2.0.0'
+        }
+    });
+
+    const value = register.data?.value || {};
+    const mechanism = value.uploadMechanism?.['com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest'] || {};
+    if (!mechanism.uploadUrl || !value.asset) {
+        throw new Error('LinkedIn did not return a video upload address.');
+    }
+
+    // The video upload address is pre-signed: no Authorization header.
+    await axios.put(mechanism.uploadUrl, Buffer.from(download.data), {
+        headers: { ...(mechanism.headers || {}), 'Content-Type': 'application/octet-stream' },
+        maxBodyLength: Infinity,
+        maxContentLength: Infinity
+    });
+
+    return value.asset;
+}
+
+// Has LinkedIn finished processing an uploaded video?
+// Returns 'AVAILABLE', 'PROCESSING' or 'FAILED'.
+async function linkedInAssetStatus(account, asset) {
+    const id = String(asset || '').split(':').pop();
+    const response = await axios.get(`https://api.linkedin.com/v2/assets/${encodeURIComponent(id)}`, {
+        headers: {
+            Authorization: `Bearer ${account.accessToken}`,
+            'X-Restli-Protocol-Version': '2.0.0'
+        }
+    });
+    const statuses = (response.data?.recipes || []).map((recipe) => recipe.status);
+    if (statuses.some((status) => status === 'CLIENT_ERROR' || status === 'SERVER_ERROR')) return 'FAILED';
+    if (statuses.length && statuses.every((status) => status === 'AVAILABLE')) return 'AVAILABLE';
+    return 'PROCESSING';
+}
+
 async function publishLinkedIn(account, queueItem) {
     if (!account.accessToken || !account.authorUrn) {
         throw new Error('LinkedIn publishing requires accessToken and authorUrn.');
@@ -49,7 +104,16 @@ async function publishLinkedIn(account, queueItem) {
         },
         shareMediaCategory: 'NONE'
     };
-    if (image && image.data) {
+    const video = queueItem.metadata?.video;
+    if (video && video.asset && video.ready) {
+        // A processed Video Studio video goes out with the post.
+        shareContent.shareMediaCategory = 'VIDEO';
+        shareContent.media = [{
+            status: 'READY',
+            media: video.asset,
+            title: { text: String(queueItem.metadata?.articleTitle || queueItem.content || '').replace(/\s+/g, ' ').trim().slice(0, 100) }
+        }];
+    } else if (image && image.data) {
         const asset = await uploadLinkedInImage(account, image);
         shareContent.shareMediaCategory = 'IMAGE';
         shareContent.media = [{
@@ -117,5 +181,7 @@ async function publishToPlatform(platform, account, queueItem) {
 module.exports = {
     publishToPlatform,
     commentOnLinkedInPost,
-    uploadLinkedInImage
+    uploadLinkedInImage,
+    uploadLinkedInVideo,
+    linkedInAssetStatus
 };

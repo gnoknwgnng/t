@@ -302,6 +302,8 @@ class TelegramService {
                 await updateQueueItem(queueItem.id, result.patch, { userId: profile.id });
                 await this.sendMessage(chatId, result.dryRun
                     ? `DRY RUN — draft ${choiceIndex + 1} was approved but NOT published.`
+                    : result.waitingForVideo
+                    ? `Draft ${choiceIndex + 1} approved. Its video is being made now (usually a few minutes). The post goes to LinkedIn together with the video as soon as it is ready. If the video fails or takes over an hour, the post goes out as text only.`
                     : `Published draft ${choiceIndex + 1} to LinkedIn.${result.note ? `\n\n${result.note}` : ''}\n\nAdd its impressions and reactions in the Publishing Hub after a day or two, so the system can learn what works.`,
                 { disable_web_page_preview: true });
             } catch (publishError) {

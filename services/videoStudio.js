@@ -77,4 +77,35 @@ async function handOff({ structured, meta }) {
     }
 }
 
-module.exports = { buildRequest, handOff, FORMAT_FOR_STRUCTURE };
+// Asks Video Studio how a run is doing. Returns
+// { state: 'rendering' | 'ready' | 'failed' | 'unknown', video, error }.
+// `video` is { url, size, tag } once the finished MP4 is released. 'unknown'
+// means Video Studio could not be reached; the caller simply asks again later.
+async function checkRun(runId) {
+    const base = process.env.VIDEO_STUDIO_URL;
+    const token = process.env.VIDEO_STUDIO_TOKEN;
+    if (!base || !token || !runId) {
+        return { state: 'unknown', video: null, error: 'Video Studio is not configured.' };
+    }
+
+    // VIDEO_STUDIO_URL points at .../api/make; the status endpoint sits beside it.
+    const url = `${base.replace(/\/api\/make\/?(\?.*)?$/, '').replace(/\/+$/, '')}/api/run-video?run_id=${encodeURIComponent(runId)}`;
+    try {
+        const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) {
+            return { state: 'unknown', video: null, error: `Video Studio answered ${response.status}: ${clean(body.error, 200)}` };
+        }
+        if (body.video && body.video.url) {
+            return { state: 'ready', video: { url: body.video.url, size: body.video.size || null, tag: body.video.tag || null }, error: null };
+        }
+        if (body.status === 'completed' && body.conclusion && body.conclusion !== 'success') {
+            return { state: 'failed', video: null, error: `the video run ended as "${clean(body.conclusion, 40)}"` };
+        }
+        return { state: 'rendering', video: null, error: null };
+    } catch (error) {
+        return { state: 'unknown', video: null, error: clean(error.message, 200) };
+    }
+}
+
+module.exports = { buildRequest, handOff, checkRun, FORMAT_FOR_STRUCTURE };
