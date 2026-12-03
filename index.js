@@ -538,7 +538,9 @@ app.post('/publishing/queue/:id/publish', async (req, res) => {
         }
 
         const item = await publishQueueItem(req.params.id, req.userContext);
-        res.json({ success: item.status === 'published', item: withoutImageData(item) });
+        // Still "scheduled" after a run means no draft was good enough yet.
+        const searching = item.status === 'scheduled' && Boolean(item.metadata?.draftSearch);
+        res.json({ success: item.status === 'published', searching, item: withoutImageData(item) });
     } catch (error) {
         res.status(500).json({ success: false, error: 'Failed to publish queue item', details: error.message });
     }

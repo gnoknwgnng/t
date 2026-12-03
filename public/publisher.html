@@ -3654,7 +3654,11 @@
                         method: 'POST'
                     });
                     const result = await readJsonResponse(response);
-                    if (!result.success && result.item?.status !== 'published') {
+                    if (result.searching) {
+                        notifySuccess('Still looking for a story worth posting. The drafts will arrive on Telegram.');
+                    } else if (result.item?.status === 'pending_confirmation') {
+                        notifySuccess('Drafts sent to Telegram. Approve one there to publish.');
+                    } else if (!result.success && result.item?.status !== 'published') {
                         notifyError(result.details || result.error || result.item?.error || 'Failed to publish item');
                     } else {
                         notifySuccess('Post published to LinkedIn.');

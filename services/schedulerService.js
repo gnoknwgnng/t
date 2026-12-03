@@ -579,6 +579,49 @@ async function afterHeldPublish(queueItem, account) {
     }
 }
 
+// When no draft was good enough, the slot stays in the queue and fresh
+// stories are looked for again. It is skipped only after several looks (or, on
+// a once-a-day cron, after the next day's look also finds nothing). The user
+// is never asked to fix it themselves.
+const SEARCH_RETRY_MS = 30 * 60 * 1000;
+const SEARCH_MAX_ATTEMPTS = 6;
+const SEARCH_GIVE_UP_MS = 12 * 60 * 60 * 1000;
+
+// The search record belongs to one slot time: rescheduling the post resets it.
+function searchStateFor(queueItem) {
+    const search = queueItem.metadata?.draftSearch;
+    return search && search.slot === queueItem.scheduledFor ? search : null;
+}
+
+async function lookAgainLater(queueItem, prepared, chatId, context) {
+    const now = Date.now();
+    const previous = searchStateFor(queueItem);
+    const search = {
+        slot: queueItem.scheduledFor,
+        attempts: (previous?.attempts || 0) + 1,
+        firstTriedAt: previous?.firstTriedAt || new Date(now).toISOString(),
+        nextTryAt: new Date(now + SEARCH_RETRY_MS).toISOString(),
+        triedLinks: [...new Set([...(queueItem.metadata?.draftSearch?.triedLinks || []), ...(prepared.triedLinks || [])])],
+        lastReason: prepared.reason
+    };
+    const giveUp = search.attempts >= SEARCH_MAX_ATTEMPTS || now - new Date(search.firstTriedAt).getTime() >= SEARCH_GIVE_UP_MS;
+    console.log(`📡 [Scheduler] No drafts for ${queueItem.id} (look ${search.attempts}): ${prepared.reason}`);
+
+    queueItem.metadata = { ...(queueItem.metadata || {}), draftSearch: search };
+    queueItem.status = giveUp ? 'failed' : 'scheduled';
+    queueItem.error = giveUp ? 'Skipped: no story was strong enough for this slot.' : null;
+    queueItem.updatedAt = new Date(now).toISOString();
+    if (giveUp) delete queueItem.metadata.draftSearch;
+    await saveQueueItem(queueItem, context);
+
+    // One message when the wait starts and one if the slot is skipped.
+    if (giveUp) {
+        await telegramService.sendMessage(chatId, 'PostCraft AI: I could not find a story strong enough for this slot, so I skipped it rather than send you a weak draft. Your next post goes ahead as planned.');
+    } else if (search.attempts === 1) {
+        await telegramService.sendMessage(chatId, 'PostCraft AI: still looking for a story worth posting. I will send the drafts here as soon as I have good ones.');
+    }
+}
+
 async function publishQueueItem(queueItemId, context = {}) {
     // Always read from the full state so we can find items regardless of user scope.
     const effectiveContext = context.scope === 'all' || context.localOnly ? context : { scope: 'all' };
@@ -655,17 +698,16 @@ async function publishQueueItem(queueItemId, context = {}) {
             const prepared = await draftFlow.prepareDrafts({ queueItem, state });
 
             if (!prepared.drafts.length) {
-                // Better to post nothing than a weak or off-topic story.
-                queueItem.status = 'failed';
-                queueItem.error = `Nothing posted: ${prepared.reason}`;
-                queueItem.updatedAt = new Date().toISOString();
-                await saveQueueItem(queueItem, effectiveContext);
-                await telegramService.sendMessage(profile.telegramChatId, `PostCraft AI: no post for this slot. ${prepared.reason}`);
+                // Better to post nothing than a weak or off-topic story, but
+                // look again later before giving up on the slot.
+                await lookAgainLater(queueItem, prepared, profile.telegramChatId, effectiveContext);
                 return queueItem;
             }
 
+            const previousMetadata = { ...(queueItem.metadata || {}) };
+            delete previousMetadata.draftSearch;
             queueItem.metadata = {
-                ...(queueItem.metadata || {}),
+                ...previousMetadata,
                 drafts: prepared.drafts,
                 stories: prepared.stories,
                 linkMode: prepared.linkMode,
@@ -803,7 +845,9 @@ async function publishDueQueueItems(options = {}, context = {}) {
         .filter((item) =>
             item.platform === 'linkedin' &&
             item.status === 'scheduled' &&
-            isDue(item)
+            isDue(item) &&
+            // Waiting before the next look for a good story.
+            !(new Date(searchStateFor(item)?.nextTryAt || 0).getTime() > now.getTime())
         )
         .sort((a, b) => new Date(a.scheduledFor).getTime() - new Date(b.scheduledFor).getTime())
         .slice(0, limit);

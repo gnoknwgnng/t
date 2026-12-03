@@ -46,9 +46,20 @@ function topicFor(category) {
     return category === newsService.NICHE_CATEGORY ? settings.niche : `${category} news`;
 }
 
-// Returns { drafts, linkMode, topic, playbookVersion, flags, reason }.
-// `drafts` is empty (with a reason) when no story is good enough: in that
-// case nothing should be posted for this slot.
+// Stories are tried three at a time: when none of a batch's drafts is good
+// enough, the next three are written, as long as there is time left.
+const BATCH_SIZE = 3;
+const MAX_BATCHES = 3;
+
+// Vercel stops a function after 60 seconds, so another batch is only started
+// if it can be expected to finish. A long-running server has no such limit.
+function searchBudgetMs() {
+    return process.env.VERCEL ? 50000 : 5 * 60 * 1000;
+}
+
+// Returns { drafts, linkMode, topic, playbookVersion, flags, reason, triedLinks }.
+// `drafts` is empty (with a reason, for the logs) when nothing good enough was
+// found this time; the scheduler then looks again later.
 //   options.myAngle   - the user's own line, woven into every draft verbatim
 //   options.stories   - reuse these stories instead of picking new ones
 //   options.generator - injected in tests
@@ -60,47 +71,56 @@ async function prepareDrafts({ queueItem, state, options = {} }) {
     const history = historyFor(state, queueItem.userId, queueItem.id);
     const learning = playbookService.applyAccountLearning(playbook, history.published);
 
-    let stories = options.stories || [];
-    let reason = '';
-    if (!stories.length) {
+    const started = Date.now();
+    const triedLinks = [];
+    const nothing = (reason) => ({ drafts: [], reason, triedLinks, topic, playbookVersion: playbook.version, flags: learning.flags });
+
+    let pool = options.stories || [];
+    if (!pool.length) {
+        // Stories already written from for this slot did not pass: skip them.
+        const earlier = queueItem.metadata?.draftSearch?.triedLinks || [];
         const picked = await storyScorer.pickStories(category, {
             generator,
             playbook,
-            excludeUrls: history.usedLinks,
-            limit: 3
+            excludeUrls: new Set([...history.usedLinks, ...earlier]),
+            limit: BATCH_SIZE * MAX_BATCHES
         });
-        stories = picked.stories;
-        reason = picked.reason;
+        pool = picked.stories;
+        if (!pool.length) {
+            return nothing(picked.reason || 'No suitable story right now.');
+        }
     }
 
-    if (!stories.length) {
-        return { drafts: [], reason: reason || 'No suitable story today.', topic, playbookVersion: playbook.version, flags: learning.flags };
-    }
-
-    const drafts = await postWriter.writeOptions({
-        generator,
-        stories,
-        topic,
-        playbook,
-        recentStructures: history.recentStructures,
-        preferredStructure: learning.overrides.preferredStructure,
-        myAngle: options.myAngle || ''
-    });
-
-    if (!drafts.length) {
-        return { drafts: [], reason: 'The drafts could not be written (the AI models did not respond). Use Publish Now to try again.', topic, playbookVersion: playbook.version, flags: learning.flags };
-    }
-
-    const passing = selectPassingDrafts(drafts);
-    if (!passing.length) {
-        const bar = contentSettings.get().qualityMinScore;
-        return {
-            drafts: [],
-            reason: `None of the ${drafts.length} drafts reached the quality bar (${bar}/10, no invented facts), so nothing was offered. Use Publish Now to try again, or write the post yourself with Edit.`,
+    let stories = [];
+    let passing = [];
+    let written = 0;
+    let lastBatchMs = 0;
+    for (let start = 0; start < pool.length && !passing.length; start += BATCH_SIZE) {
+        if (start && Date.now() - started + lastBatchMs > searchBudgetMs()) break;
+        const batchStarted = Date.now();
+        stories = pool.slice(start, start + BATCH_SIZE);
+        const drafts = await postWriter.writeOptions({
+            generator,
+            stories,
             topic,
-            playbookVersion: playbook.version,
-            flags: learning.flags
-        };
+            playbook,
+            recentStructures: history.recentStructures,
+            preferredStructure: learning.overrides.preferredStructure,
+            myAngle: options.myAngle || ''
+        });
+        // No drafts at all means the models did not answer, which says
+        // nothing about these stories: leave them to be tried again.
+        if (!drafts.length) break;
+        written += drafts.length;
+        triedLinks.push(...stories.map((story) => story.link).filter(Boolean));
+        passing = selectPassingDrafts(drafts);
+        lastBatchMs = Date.now() - batchStarted;
+    }
+
+    if (!passing.length) {
+        return nothing(written
+            ? `None of ${written} drafts reached the quality bar (${contentSettings.get().qualityMinScore}/10, no invented facts).`
+            : 'The AI models did not respond.');
     }
 
     // One link placement per post, so results can be compared between posts.
@@ -114,6 +134,7 @@ async function prepareDrafts({ queueItem, state, options = {} }) {
         stories: stories.map(({ title, summary, detail, link, source, publishedAt, angle, scores }) => ({ title, summary, detail, link, source, publishedAt, angle, scores })),
         playbookVersion: playbook.version,
         flags: learning.flags,
+        triedLinks,
         reason: ''
     };
 }

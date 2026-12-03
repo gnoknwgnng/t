@@ -697,6 +697,59 @@ const GOOD_BODY = [
             });
         });
 
+        await runTest('search: when three drafts are not good enough, three more stories are tried', async () => {
+            const originalPick = storyScorer.pickStories;
+            const originalWrite = postWriter.writeOptions;
+            const batches = [];
+            storyScorer.pickStories = async () => ({ stories: Array.from({ length: 9 }, (_, i) => ({ title: 't' + i, link: 'https://n.example/' + i })), reason: '' });
+            postWriter.writeOptions = async ({ stories }) => {
+                batches.push(stories.map((entry) => entry.title));
+                return stories.map((entry) => ({ post_copy: 'p', hashtags: [], source_url: entry.link, meta: { score: { passed: entry.title === 't4' } } }));
+            };
+            try {
+                const prepared = await draftFlow.prepareDrafts({ queueItem: { id: 'q', userId: 'alice', metadata: { category: 'niche' } }, state: { queue: [] }, options: { generator: {} } });
+                assert.deepStrictEqual(batches, [['t0', 't1', 't2'], ['t3', 't4', 't5']]);
+                assert.deepStrictEqual(prepared.drafts.map((draft) => draft.source_url), ['https://n.example/4']);
+                assert.strictEqual(prepared.stories[1].title, 't4');
+            } finally {
+                storyScorer.pickStories = originalPick;
+                postWriter.writeOptions = originalWrite;
+            }
+        });
+
+        await runTest('search: nothing good yet keeps the slot queued, then skips it, never asking the user to act', async () => {
+            const telegram = require('../services/telegramService');
+            const originalPrepare = draftFlow.prepareDrafts;
+            const originalSend = telegram.sendMessage;
+            const messages = [];
+            draftFlow.prepareDrafts = async () => ({ drafts: [], reason: 'none passed', triedLinks: ['https://n.example/0'] });
+            telegram.sendMessage = async (chatId, text) => { messages.push(text); return {}; };
+            try {
+                await store.upsertProfile({ id: 'alice', email: 'a@example.test', displayName: 'alice' });
+                const link = await store.createTelegramLinkCode('alice');
+                await store.linkTelegramChatByCode(link.code || link, '42');
+                await store.saveQueueItem({ id: 'wait_1', userId: 'alice', scheduleId: 'sch', accountId: 'acc', platform: 'linkedin', status: 'scheduled', scheduledFor: new Date(Date.now() - 60000).toISOString(), content: '', metadata: { category: 'niche' } }, context);
+                const read = async () => (await store.readState(context)).queue.find((entry) => entry.id === 'wait_1');
+
+                await scheduler.publishDueQueueItems({}, { ...context, localOnly: true });
+                let item = await read();
+                assert.strictEqual(item.status, 'scheduled');
+                assert.deepStrictEqual(item.metadata.draftSearch.triedLinks, ['https://n.example/0']);
+
+                const soon = await scheduler.publishDueQueueItems({}, { ...context, localOnly: true });
+                assert.ok(!soon.items.some((entry) => entry.id === 'wait_1'), 'it must wait before looking again');
+
+                for (let look = 0; look < 5; look += 1) await scheduler.publishQueueItem('wait_1', { ...context, localOnly: true });
+                item = await read();
+                assert.strictEqual(item.status, 'failed');
+                assert.strictEqual(messages.length, 2, messages.join(' | '));
+                assert.ok(!/Publish Now|Edit|yourself/i.test(messages.join(' ') + item.error));
+            } finally {
+                draftFlow.prepareDrafts = originalPrepare;
+                telegram.sendMessage = originalSend;
+            }
+        });
+
         await runTest('settings: the niche and thresholds can be changed without touching code', () => {
             process.env.POSTCRAFT_NICHE = 'Climate tech for Indian founders';
             process.env.POSTCRAFT_QUALITY_MIN = '8';
